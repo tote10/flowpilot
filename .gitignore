@@ -68,3 +68,7 @@ credentials.json
 /backend/data/
 /backend/uploads/
 /backend/storage/
+# Additional local credentials
+.npmrc
+.ssh/
+.docker/config.json
