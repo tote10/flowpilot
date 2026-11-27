@@ -1,0 +1,70 @@
+# Python environments, bytecode, caches, coverage, and builds
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.egg-info/
+build/
+dist/
+
+# Node.js and Next.js
+node_modules/
+.next/
+/frontend/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local environment and credentials
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+credentials
+credentials.json
+.netrc
+.pypirc
+.aws/
+
+# Local agent state, with shared instructions and configuration allowed
+/.codex/*
+!/.codex/AGENTS.md
+!/.codex/config.toml
+!/.codex/agents/
+!/.codex/rules/
+!/.codex/skills/
+/.agents/*
+!/.agents/AGENTS.md
+!/.agents/skills/
+!/.agents/rules/
+/.claude/settings.local.json
+/.claude/local/
+
+# Logs and editor artifacts
+*.log
+.idea/
+.DS_Store
+*.swp
+*.swo
+*~
+/.vscode/*
+!/.vscode/extensions.json
+!/.vscode/settings.json
+
+# Local application storage
+/data/
+/uploads/
+/storage/
+/backend/data/
+/backend/uploads/
+/backend/storage/
