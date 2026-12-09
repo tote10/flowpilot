@@ -19,14 +19,18 @@ and monitor workflow executions.
 
 ## Development status
 
-Early development. Not production-ready.
+FlowPilot is moving from its verified MVP to a tenant-aware self-hosted product. See the [product completion tracker](docs/PRODUCT_COMPLETION.md) for verified capabilities and open release gates.
 
 ## Repository structure
 
 - backend/ - Backend application and workflow engine
 - frontend/ - Web application
-- infrastructure/ - Deployment configuration
+- compose.yaml - Local PostgreSQL and Redis services
 - docs/ - Engineering documentation
+
+## Run locally
+
+Start PostgreSQL, Redis, the API, worker, and scheduler using the [backend setup](backend/README.md). Then start the [visual builder](frontend/README.md) and open http://localhost:3000. Use the [current API contract](docs/PRODUCT_COMPLETION.md) and the [self-hosting runbook](docs/OPERATIONS.md).
 
 ## Licensing
 
