@@ -1,2 +1,4 @@
 def main() -> None:
-    print("Hello from backend!")
+    import uvicorn
+
+    uvicorn.run("backend.main:create_app", factory=True, access_log=False)
