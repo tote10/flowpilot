@@ -1,0 +1,78 @@
+name: Backend CI
+
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'compose.production.yaml'
+      - 'deploy/**'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'compose.production.yaml'
+      - 'deploy/**'
+      - '.github/workflows/backend-ci.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PORT: "5433"
+      POSTGRES_PASSWORD: test-only-ci-password
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: flowpilot
+          POSTGRES_PASSWORD: test-only-ci-password
+          POSTGRES_DB: flowpilot
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U flowpilot"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.10'
+      - run: uv python install 3.12
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked pytest -o addopts=
+      - run: uv run --locked alembic upgrade head --sql
+      - run: uv export --locked --no-dev --no-emit-project --output-file /tmp/flowpilot-requirements.txt
+      - run: uvx pip-audit --require-hashes -r /tmp/flowpilot-requirements.txt
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: npm audit --audit-level=high
