@@ -1,0 +1,16 @@
+{
+  "name": "Route incoming orders",
+  "definition": {
+    "nodes": [
+      {"id": "start", "type": "trigger", "label": "Incoming order", "position": {"x": 20, "y": 160}, "config": {}},
+      {"id": "priority", "type": "condition", "label": "High priority?", "position": {"x": 250, "y": 160}, "config": {"left": "{{input.priority}}", "operator": "eq", "right": "high"}},
+      {"id": "escalate", "type": "transform", "label": "Escalation queue", "position": {"x": 495, "y": 55}, "config": {"value": {"order_id": "{{input.order_id}}", "queue": "expedite"}}},
+      {"id": "standard", "type": "transform", "label": "Standard queue", "position": {"x": 495, "y": 250}, "config": {"value": {"order_id": "{{input.order_id}}", "queue": "standard"}}}
+    ],
+    "edges": [
+      {"source": "start", "target": "priority"},
+      {"source": "priority", "target": "escalate", "branch": "true"},
+      {"source": "priority", "target": "standard", "branch": "false"}
+    ]
+  }
+}

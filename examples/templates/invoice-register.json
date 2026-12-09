@@ -1,0 +1,14 @@
+{
+  "name": "Export invoice register",
+  "definition": {
+    "nodes": [
+      {"id": "start", "type": "trigger", "label": "Invoice batch", "position": {"x": 20, "y": 160}, "config": {}},
+      {"id": "rows", "type": "for_each", "label": "Invoice rows", "position": {"x": 250, "y": 160}, "config": {"items": "{{input.invoices}}", "value": ["{{item.reference}}", "{{item.customer}}", "{{item.total}}"], "limit": 100}},
+      {"id": "register", "type": "integration", "label": "Excel register", "position": {"x": 500, "y": 160}, "config": {"connector": "excel.write", "params": {"rows": "{{rows}}"}}}
+    ],
+    "edges": [
+      {"source": "start", "target": "rows"},
+      {"source": "rows", "target": "register"}
+    ]
+  }
+}
