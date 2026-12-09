@@ -1,0 +1,158 @@
+name: flowpilot-production
+
+x-backend: &backend
+  image: flowpilot-backend:local
+  build:
+    context: .
+    dockerfile: deploy/backend.Dockerfile
+  user: "${FLOWPILOT_UID:-1000}:${FLOWPILOT_GID:-1000}"
+  environment:
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: flowpilot
+    POSTGRES_DB: flowpilot
+    REDIS_HOST: redis
+    SESSION_COOKIE_SECURE: "true"
+    FORWARDED_ALLOW_IPS: '${FLOWPILOT_PROXY_IP:-172.31.249.2}'
+    CORS_ORIGINS: '["${FLOWPILOT_ORIGIN:-https://localhost}"]'
+    HTTP_ALLOWED_ORIGINS: '${HTTP_ALLOWED_ORIGINS:-[]}'
+    HTTP_PRIVATE_ORIGINS: '${HTTP_PRIVATE_ORIGINS:-[]}'
+    RESET_FRONTEND_ORIGIN: '${FLOWPILOT_ORIGIN:-https://localhost}'
+    SMTP_HOST: '${SMTP_HOST:-}'
+    SMTP_PORT: '${SMTP_PORT:-465}'
+    SMTP_SENDER: '${SMTP_SENDER:-}'
+    SMTP_USERNAME: '${SMTP_USERNAME:-}'
+    POSTGRES_CONNECTOR_HOST: '${POSTGRES_CONNECTOR_HOST:-}'
+    POSTGRES_CONNECTOR_PORT: '${POSTGRES_CONNECTOR_PORT:-5432}'
+    POSTGRES_CONNECTOR_TLS: '${POSTGRES_CONNECTOR_TLS:-true}'
+    MYSQL_CONNECTOR_HOST: '${MYSQL_CONNECTOR_HOST:-}'
+    MYSQL_CONNECTOR_PORT: '${MYSQL_CONNECTOR_PORT:-3306}'
+    MYSQL_CONNECTOR_TLS: '${MYSQL_CONNECTOR_TLS:-true}'
+    WORKSPACE_CONCURRENCY: '${WORKSPACE_CONCURRENCY:-4}'
+    EXECUTION_RETENTION_DAYS: '${EXECUTION_RETENTION_DAYS:-null}'
+  secrets:
+    - postgres_password
+    - bootstrap_token
+    - credential_key
+    - smtp_password
+    - metrics_token
+  networks: [data, app]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flowpilot
+      POSTGRES_DB: flowpilot
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowpilot -d flowpilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis:/data]
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+  worker:
+    <<: *backend
+    restart: unless-stopped
+    command: ["celery", "-A", "backend.workers.worker:app", "worker", "--concurrency=2", "--loglevel=INFO"]
+    stop_grace_period: 85s
+    depends_on:
+      api:
+        condition: service_healthy
+  beat:
+    <<: *backend
+    restart: unless-stopped
+    command: ["celery", "-A", "backend.workers.worker:app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat"]
+    networks: [data]
+    depends_on:
+      api:
+        condition: service_healthy
+  frontend:
+    image: flowpilot-frontend:local
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [app]
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      FLOWPILOT_DOMAIN: '${FLOWPILOT_DOMAIN:-localhost}'
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      app:
+        ipv4_address: '${FLOWPILOT_PROXY_IP:-172.31.249.2}'
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
+networks:
+  data:
+    internal: true
+  app:
+    ipam:
+      config:
+        - subnet: '${FLOWPILOT_PROXY_SUBNET:-172.31.249.0/24}'
+
+volumes:
+  postgres:
+  redis:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  postgres_password:
+    file: ./deploy/secrets/postgres_password
+  bootstrap_token:
+    file: ./deploy/secrets/bootstrap_token
+  credential_key:
+    file: ./deploy/secrets/credential_key
+  smtp_password:
+    file: ./deploy/secrets/smtp_password
+  metrics_token:
+    file: ./deploy/secrets/metrics_token
