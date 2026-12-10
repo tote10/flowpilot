@@ -52,6 +52,7 @@ jobs:
         with:
           version: '0.13.10'
       - run: uv python install 3.12
+      - run: uv run --locked --no-dev python -c 'from kombu.transport.redis import Transport'
       - run: uv sync --locked
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
@@ -73,6 +74,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npx next typegen
       - run: npx tsc --noEmit
       - run: npm run build
       - run: npm audit --audit-level=high

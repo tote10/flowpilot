@@ -17,6 +17,7 @@ x-backend: &backend
     CORS_ORIGINS: '["${FLOWPILOT_ORIGIN:-https://localhost}"]'
     HTTP_ALLOWED_ORIGINS: '${HTTP_ALLOWED_ORIGINS:-[]}'
     HTTP_PRIVATE_ORIGINS: '${HTTP_PRIVATE_ORIGINS:-[]}'
+    OCR_ENDPOINT: '${OCR_ENDPOINT:-}'
     RESET_FRONTEND_ORIGIN: '${FLOWPILOT_ORIGIN:-https://localhost}'
     SMTP_HOST: '${SMTP_HOST:-}'
     SMTP_PORT: '${SMTP_PORT:-465}'
@@ -57,7 +58,12 @@ services:
       timeout: 3s
       retries: 20
   redis:
-    image: redis:7-alpine
+    image: flowpilot-redis:local
+    build:
+      context: .
+      dockerfile: deploy/alpine-service.Dockerfile
+      args:
+        BASE_IMAGE: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes: [redis:/data]
@@ -70,6 +76,7 @@ services:
   migrate:
     <<: *backend
     command: ["alembic", "upgrade", "head"]
+    secrets: [postgres_password]
     networks: [data]
     depends_on:
       postgres:
@@ -90,8 +97,9 @@ services:
   worker:
     <<: *backend
     restart: unless-stopped
-    command: ["celery", "-A", "backend.workers.worker:app", "worker", "--concurrency=2", "--loglevel=INFO"]
+    command: ["celery", "-A", "backend.workers.worker:app", "worker", "--concurrency=${FLOWPILOT_WORKER_CONCURRENCY:-2}", "--loglevel=INFO"]
     stop_grace_period: 85s
+    networks: [data, app, documents]
     depends_on:
       api:
         condition: service_healthy
@@ -99,6 +107,7 @@ services:
     <<: *backend
     restart: unless-stopped
     command: ["celery", "-A", "backend.workers.worker:app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat"]
+    secrets: [postgres_password]
     networks: [data]
     depends_on:
       api:
@@ -112,8 +121,28 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     networks: [app]
+  ocr:
+    profiles: [ocr]
+    image: flowpilot-ocr:local
+    build:
+      context: .
+      dockerfile: deploy/ocr/Dockerfile
+    networks: [documents]
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 32
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
   proxy:
-    image: caddy:2-alpine
+    image: flowpilot-proxy:local
+    build:
+      context: .
+      dockerfile: deploy/alpine-service.Dockerfile
+      args:
+        BASE_IMAGE: caddy:2-alpine
     restart: unless-stopped
     environment:
       FLOWPILOT_DOMAIN: '${FLOWPILOT_DOMAIN:-localhost}'
@@ -134,10 +163,13 @@ services:
 networks:
   data:
     internal: true
+  documents:
+    internal: true
   app:
     ipam:
       config:
         - subnet: '${FLOWPILOT_PROXY_SUBNET:-172.31.249.0/24}'
+          ip_range: '${FLOWPILOT_APP_IP_RANGE:-172.31.249.128/25}'
 
 volumes:
   postgres:
