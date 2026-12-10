@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { useState } from "react";
-import { workflowApi, type Execution } from "./api";
+import { useEffect, useState } from "react";
+import { watchExecution, workflowApi, type Execution } from "./api";
 
 const pageSize = 24;
 
@@ -36,7 +36,7 @@ export function ExecutionHistory({
     queryFn: () => api.execution(executionId!),
     enabled: !!executionId,
     refetchInterval: (query) =>
-      query.state.data?.status === "queued" || query.state.data?.status === "running" ? 1250 : false,
+      query.state.data?.status === "queued" || query.state.data?.status === "running" ? 5000 : false,
   });
 
   const action = useMutation({
@@ -50,6 +50,21 @@ export function ExecutionHistory({
   });
   const run = selected.data;
   const active = run?.status === "queued" || run?.status === "running";
+  useEffect(() => {
+    if (!executionId || !active) return;
+    const controller = new AbortController();
+    const key = ["execution", workspaceId, executionId];
+    void watchExecution(workspaceId, executionId, controller.signal, (snapshot) => {
+      if (controller.signal.aborted) return;
+      void queryClient.cancelQueries({ queryKey: key, exact: true }, { revert: false });
+      queryClient.setQueryData<Execution>(key, (previous) =>
+        previous && previous.status !== "queued" && previous.status !== "running" ? previous : snapshot
+      );
+    }).catch(() => {
+      if (!controller.signal.aborted) void queryClient.invalidateQueries({ queryKey: key });
+    });
+    return () => controller.abort();
+  }, [active, executionId, queryClient, workspaceId]);
 
   return (
     <section className="history">

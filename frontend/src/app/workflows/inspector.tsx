@@ -33,7 +33,11 @@ export function NodeInspector({
       {kind === "condition" && (
         <>
           <label className="field">Left operand (JSON)<textarea rows={2} value={fields.left ?? ""} onChange={(event) => setField("left", event.target.value)} spellCheck={false} /></label>
-          <label className="field">Operator<select value={fields.operator ?? "eq"} onChange={(event) => setField("operator", event.target.value)}><option value="eq">Equals</option><option value="ne">Does not equal</option></select></label>
+          <label className="field">Operator<select value={fields.operator ?? "eq"} onChange={(event) => setField("operator", event.target.value)}>
+            <option value="eq">Equals</option><option value="ne">Does not equal</option>
+            <option value="gt">Greater than</option><option value="ge">At least</option>
+            <option value="lt">Less than</option><option value="le">At most</option>
+          </select></label>
           <label className="field">Right operand (JSON)<textarea rows={2} value={fields.right ?? ""} onChange={(event) => setField("right", event.target.value)} spellCheck={false} /></label>
         </>
       )}

@@ -254,3 +254,94 @@ def test_google_sheets_and_ai_provider_protocols_against_fake_transport():
     )
     assert calls[1][2].endswith(":append?valueInputOption=RAW")
     assert calls[2][1]["messages"] == [{"role": "user", "content": "Summarize"}]
+
+
+def test_google_sheets_refresh_uses_fixed_form_endpoint_and_ephemeral_access_token():
+    calls = []
+
+    def refresh(url, fields):
+        calls.append((url, fields))
+        return {"body": {"access_token": "test-new-access", "token_type": "Bearer"}}
+
+    def send(config, body, url, token):
+        assert token == "test-new-access"
+        assert url.startswith("https://sheets.googleapis.com/")
+        return {"body": {"values": [["name"], ["Acme"]]}}
+
+    context = ConnectorContext(
+        monotonic() + 5,
+        '{"client_id":"fixture","client_secret":"test-only","refresh_token":"test-refresh"}',
+        authorized_http=send,
+        form_http=refresh,
+    )
+    params = {"spreadsheet_id": "test_sheet_id", "cell_range": "Sheet1!A1:A4"}
+    assert CONNECTORS["google_sheets.read"].invoke(params, context) == {
+        "rows": [["name"], ["Acme"]]
+    }
+    assert calls == [
+        (
+            "https://oauth2.googleapis.com/token",
+            {
+                "grant_type": "refresh_token",
+                "client_id": "fixture",
+                "client_secret": "test-only",
+                "refresh_token": "test-refresh",
+            },
+        )
+    ]
+
+    def denied(url, fields):
+        raise NodeError("simulated secret provider message", retryable=True)
+
+    denied_context = ConnectorContext(monotonic() + 5, context.secret, form_http=denied)
+    with pytest.raises(
+        NodeError, match="^Google access token refresh failed$"
+    ) as error:
+        CONNECTORS["google_sheets.read"].invoke(params, denied_context)
+    assert error.value.retryable
+
+
+def test_smtp_attachment_is_read_by_file_id_and_sent_as_attachment(monkeypatch):
+    from uuid import uuid4
+
+    file_id = uuid4()
+    sent = []
+
+    class Relay:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def login(self, *_args):
+            pass
+
+        def send_message(self, message):
+            sent.extend(message.iter_attachments())
+
+    def read_file(requested):
+        assert requested == file_id
+        return b"email,count\ncustomer@example.test,2\n"
+
+    monkeypatch.setattr("backend.integrations.messaging.smtplib.SMTP_SSL", Relay)
+    context = ConnectorContext(
+        monotonic() + 5,
+        '{"username":"fixture","password":"test-only"}',
+        smtp_host="smtp.example.test",
+        read_file=read_file,
+    )
+    params = {
+        "sender": "automation@example.test",
+        "recipient": "receiver@example.test",
+        "subject": "Daily report",
+        "text": "See attachment.",
+        "attachments": [{"file_id": str(file_id), "filename": "report.csv"}],
+    }
+    assert CONNECTORS["smtp.send"].invoke(params, context) == {"accepted": True}
+    assert len(sent) == 1
+    assert sent[0].get_filename() == "report.csv"
+    assert sent[0].get_content() == read_file(file_id)

@@ -109,11 +109,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "workflows",
                     "executions",
                     "workspaces",
+                    "files",
                     "connectors",
                     "webhooks",
                 }:
                     security = [{"FlowPilotSession": []}]
-                    if resource in {"workflows", "executions"}:
+                    if resource in {"workflows", "executions", "files"}:
                         security.append({"FlowPilotApiKey": []})
                     elif resource == "webhooks":
                         security = [{"WebhookToken": []}, {"WebhookSignature": []}]

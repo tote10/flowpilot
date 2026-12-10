@@ -41,7 +41,7 @@ class TransformNode(NodeBase):
 class ConditionConfig(StrictModel):
     left: JsonValue
     right: JsonValue
-    operator: Literal["eq", "ne"]
+    operator: Literal["eq", "ne", "gt", "ge", "lt", "le"]
 
 
 class ConditionNode(NodeBase):

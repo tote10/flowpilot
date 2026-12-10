@@ -33,7 +33,7 @@ from backend.api.access import (
     workflow_run,
     workflow_write,
 )
-from backend.core.security import decrypt, encrypt
+from backend.core.security import decrypt, encrypt, webhook_context
 from backend.engine.cron import next_occurrence, parse_cron
 from backend.engine.executor import NodeError
 from backend.engine.graph import plan_graph
@@ -496,7 +496,7 @@ def rotate_webhook(
                 503, "Configure the installation credential encryption key"
             )
         workflow.webhook_signing_secret = encrypt(
-            token.encode(), key, webhook_context(workflow)
+            token.encode(), key, webhook_context(workflow.workspace_id, workflow.id)
         )
     else:
         workflow.webhook_signing_secret = None
@@ -521,10 +521,6 @@ async def raw_webhook_body(request: Request) -> bytes:
     return await request.body()
 
 
-def webhook_context(workflow: Workflow) -> bytes:
-    return f"webhook:{workflow.workspace_id}:{workflow.id}".encode()
-
-
 def verify_signed_webhook(
     workflow: Workflow,
     request: Request,
@@ -545,7 +541,9 @@ def verify_signed_webhook(
     if key is None:
         raise HTTPException(503, "Webhook signing key unavailable")
     try:
-        secret = decrypt(signed_secret, key, webhook_context(workflow))
+        secret = decrypt(
+            signed_secret, key, webhook_context(workflow.workspace_id, workflow.id)
+        )
     except InvalidTag:
         raise HTTPException(503, "Webhook signing key unavailable") from None
     signed = f"{timestamp}.{delivery}.".encode() + raw

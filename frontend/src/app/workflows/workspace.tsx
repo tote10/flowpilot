@@ -8,6 +8,7 @@ import { AuthPanel, Brand, captureAuthLink, clearAuthLink } from "./auth";
 import { WorkflowEditor } from "./editor";
 import { blankWorkflow, exampleWorkflow } from "./graph";
 import { canManageWorkspace, CreateWorkspaceDialog, WorkspaceMembers } from "./workspace-admin";
+import { WorkspaceFiles } from "./workspace-files";
 
 type Selection = { kind: "saved"; id: string } | { kind: "draft"; key: number; example: boolean };
 
@@ -73,7 +74,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite }: {
   const workspaces = useQuery({ queryKey: ["workspaces", account.id], queryFn: accountApi.workspaces });
   const [selection, setSelection] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [dialog, setDialog] = useState<"create" | "members" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "members" | "files" | null>(null);
   const available = workspaces.data ?? [];
   const current = available.find((workspace) => workspace.id === selection) ?? available[0];
 
@@ -102,6 +103,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite }: {
       <div className="workspace-links">
         <button className="button sidebar-example" onClick={() => { if (canLeave()) setDialog("create"); }}><Plus size={15} /> New workspace</button>
         {current && canManageWorkspace(current) && <button className="button sidebar-example" onClick={() => setDialog("members")}><UsersRound size={15} /> Members</button>}
+        {current && <button className="button sidebar-example" onClick={() => setDialog("files")}>Files</button>}
       </div>
     </div>
   );
@@ -136,6 +138,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite }: {
       )}
       {dialog === "create" && <CreateWorkspaceDialog onCreate={add} onClose={() => setDialog(null)} />}
       {dialog === "members" && current && <WorkspaceMembers workspace={current} onClose={() => setDialog(null)} />}
+      {dialog === "files" && current && <WorkspaceFiles workspace={current} onClose={() => setDialog(null)} />}
     </>
   );
 }

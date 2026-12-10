@@ -22,6 +22,7 @@ from backend.schemas.workflows import (
     TriggerSource,
 )
 from backend.services.connectors import run_connector
+from backend.services.files import purge_expired_files
 from backend.services.versions import (
     get_published,
     next_scheduled_run,
@@ -111,6 +112,7 @@ def collect_pending(
             finished_at=now,
         )
     )
+    purge_expired_files(session, now)
     if retention_days is not None:
         expired = (
             select(Execution.id)
@@ -228,6 +230,12 @@ def run_execution(
         ) -> JsonValue:
             return http(config, params, url, bearer_token=token)
 
+        def form_http(url: str, fields: dict[str, str]) -> JsonValue:
+            return http(HttpConfig(url=url, method="POST"), None, url, form=fields)
+
+        def probe_http(url: str) -> JsonValue:
+            return http(HttpConfig(url=url, method="GET"), None, url, status_only=True)
+
         connector = partial(
             run_connector,
             db=session,
@@ -240,6 +248,9 @@ def run_execution(
             postgres=settings.postgres_connector if settings else None,
             mysql=settings.mysql_connector if settings else None,
             authorized_http=authorized_http,
+            form_http=form_http,
+            probe_http=probe_http,
+            ocr_endpoint=settings.ocr_endpoint if settings else None,
         )
 
         def invoke_subworkflow(

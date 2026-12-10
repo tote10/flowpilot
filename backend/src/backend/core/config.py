@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     http_allowed_origins: list[str] = Field(default_factory=list)
     http_private_origins: list[str] = Field(default_factory=list)
+    ocr_endpoint: str | None = None
     bootstrap_token: SecretStr | None = None
     metrics_token: SecretStr | None = None
     session_cookie_secure: bool = True
@@ -86,6 +87,17 @@ class Settings(BaseSettings):
             str(httpx.URL(origin).copy_with(path="/")).removesuffix("/")
             for origin in origins
         ]
+
+    @field_validator("ocr_endpoint")
+    @classmethod
+    def check_ocr_endpoint(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        parsed = urlsplit(value)
+        cls.validate_origins([f"{parsed.scheme}://{parsed.netloc}"])
+        if parsed.query or parsed.fragment or not parsed.path.startswith("/"):
+            raise ValueError("OCR endpoint must be a fixed HTTP(S) URL with a path")
+        return value
 
     @field_validator("bootstrap_token", "metrics_token")
     @classmethod

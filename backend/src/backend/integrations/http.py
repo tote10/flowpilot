@@ -3,6 +3,7 @@ import json
 import socket
 from collections.abc import Collection
 from time import monotonic
+from urllib.parse import urlencode
 
 import httpx
 from pydantic import JsonValue
@@ -21,6 +22,9 @@ def request_http(
     deadline: float,
     private_origins: Collection[str] = (),
     bearer_token: str | None = None,
+    *,
+    form: dict[str, str] | None = None,
+    status_only: bool = False,
 ) -> JsonValue:
     try:
         target = httpx.URL(url)
@@ -54,6 +58,11 @@ def request_http(
     if config.method != "GET" and body is None and "body" in config.model_fields_set:
         headers["Content-Type"] = "application/json"
         content = b"null"
+    if form is not None:
+        if config.method != "POST" or body is not None:
+            raise NodeError("Form transport requires a POST request")
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        content = urlencode(form).encode("ascii")
     try:
         with (
             httpx.Client(
@@ -69,6 +78,8 @@ def request_http(
             ) as response,
         ):
             status = response.status_code
+            if status_only:
+                return {"status": status}
             if not 200 <= status < 300:
                 raise NodeError(
                     f"HTTP returned status {status}",

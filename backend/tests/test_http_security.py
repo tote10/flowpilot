@@ -77,3 +77,58 @@ def test_http_pins_the_checked_ip_and_uses_original_tls_identity(monkeypatch):
     assert called[0].url.host == "93.184.215.14"
     assert called[0].headers["host"] == "api.example.test"
     assert called[0].extensions["sni_hostname"] == "api.example.test"
+
+
+def test_probe_reports_status_and_form_is_encoded_without_bypassing_origin_policy(
+    monkeypatch,
+):
+    requests = []
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *_args, **_kwargs: records("93.184.215.14")
+    )
+
+    def respond(request):
+        requests.append(request)
+        return (
+            httpx.Response(503)
+            if request.method == "GET"
+            else httpx.Response(
+                200, stream=httpx.ByteStream(b'{"access_token":"fixture"}')
+            )
+        )
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        "backend.integrations.http.httpx.Client",
+        lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    url = "https://api.example.test/path"
+    origins = ["https://api.example.test"]
+    assert request_http(
+        HttpConfig(url=url, method="GET"),
+        None,
+        url,
+        origins,
+        monotonic() + 5,
+        status_only=True,
+    ) == {"status": 503}
+    assert request_http(
+        HttpConfig(url=url, method="POST"),
+        None,
+        url,
+        origins,
+        monotonic() + 5,
+        form={"refresh_token": "test+/="},
+    )["body"] == {"access_token": "fixture"}
+    assert requests[-1].content == b"refresh_token=test%2B%2F%3D"
+    assert requests[-1].headers["content-type"] == "application/x-www-form-urlencoded"
+    with pytest.raises(NodeError, match="not allowed"):
+        request_http(
+            HttpConfig(url=url, method="POST"),
+            None,
+            url,
+            [],
+            monotonic() + 5,
+            form={"refresh_token": "test"},
+        )
+    assert len(requests) == 2

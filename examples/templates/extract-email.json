@@ -1,0 +1,38 @@
+{
+  "name": "Extract email and attachments",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "mail",
+        "type": "integration",
+        "label": "email.extract",
+        "config": {
+          "connector": "email.extract",
+          "params": {
+            "file_id": "{{input.file_id}}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "mail"
+      }
+    ]
+  }
+}

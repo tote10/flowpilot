@@ -66,6 +66,7 @@ def test_migrated_postgres_and_redis_workers(monkeypatch, http_server):
         http_allowed_origins=[origin],
         http_private_origins=[origin],
         bootstrap_token=BOOTSTRAP,
+        session_cookie_secure=True,
         rate_limit_namespace=f"test_{uuid4().hex}",
     )
     root_engine = create_database_engine(settings)

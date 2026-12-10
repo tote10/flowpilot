@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from operator import ge, gt, le, lt
 from time import monotonic, sleep
 
 from pydantic import JsonValue
@@ -17,6 +18,7 @@ from backend.schemas.workflows import (
 )
 
 MAX_EXECUTION_OUTPUT_BYTES = 1024 * 1024
+ORDER_COMPARISONS = {"gt": gt, "ge": ge, "lt": lt, "le": le}
 
 
 class NodeError(Exception):
@@ -76,10 +78,15 @@ def execute_node(
     if node.type == "transform":
         return resolve(node.config.value, outputs)
     if node.type == "condition":
-        equal = json_equal(
-            resolve(node.config.left, outputs), resolve(node.config.right, outputs)
-        )
-        return equal if node.config.operator == "eq" else not equal
+        left = resolve(node.config.left, outputs)
+        right = resolve(node.config.right, outputs)
+        operator = node.config.operator
+        if operator in {"eq", "ne"}:
+            equal = json_equal(left, right)
+            return equal if operator == "eq" else not equal
+        if type(left) not in {int, float} or type(right) not in {int, float}:
+            raise NodeError("Ordered comparisons require two numbers")
+        return ORDER_COMPARISONS[operator](left, right)
 
     if node.type == "for_each":
         items = resolve(node.config.items, outputs)

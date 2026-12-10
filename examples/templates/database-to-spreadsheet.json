@@ -1,0 +1,66 @@
+{
+  "name": "Append database orders to Sheets",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "orders",
+        "type": "integration",
+        "label": "postgres.read_rows",
+        "config": {
+          "connector": "postgres.read_rows",
+          "params": {
+            "table": "daily_orders",
+            "columns": [
+              "order_id",
+              "total"
+            ],
+            "limit": 100
+          },
+          "credential_id": "00000000-0000-4000-8000-000000000000"
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      },
+      {
+        "id": "sheet",
+        "type": "integration",
+        "label": "google_sheets.append",
+        "config": {
+          "connector": "google_sheets.append",
+          "params": {
+            "spreadsheet_id": "replace_spreadsheet_id",
+            "cell_range": "Orders!A:B",
+            "rows": "{{orders.rows}}"
+          },
+          "credential_id": "00000000-0000-4000-8000-000000000000"
+        },
+        "position": {
+          "x": 500,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "orders"
+      },
+      {
+        "source": "orders",
+        "target": "sheet"
+      }
+    ]
+  }
+}

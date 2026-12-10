@@ -1,0 +1,105 @@
+{
+  "name": "Clean and merge spreadsheets",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "first",
+        "type": "integration",
+        "label": "excel.read",
+        "config": {
+          "connector": "excel.read",
+          "params": {
+            "file_id": "{{input.file_id}}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      },
+      {
+        "id": "second",
+        "type": "integration",
+        "label": "excel.read",
+        "config": {
+          "connector": "excel.read",
+          "params": {
+            "file_id": "{{input.second_file_id}}"
+          }
+        },
+        "position": {
+          "x": 500,
+          "y": 120
+        }
+      },
+      {
+        "id": "clean",
+        "type": "integration",
+        "label": "table.clean",
+        "config": {
+          "connector": "table.clean",
+          "params": {
+            "rows": "{{first.rows}}",
+            "append": [
+              "{{second.rows}}"
+            ],
+            "required": [
+              "order_id"
+            ],
+            "deduplicate_by": [
+              "order_id"
+            ]
+          }
+        },
+        "position": {
+          "x": 740,
+          "y": 120
+        }
+      },
+      {
+        "id": "write",
+        "type": "integration",
+        "label": "excel.write",
+        "config": {
+          "connector": "excel.write",
+          "params": {
+            "rows": "{{clean.rows}}",
+            "filename": "clean-orders.xlsx"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "first"
+      },
+      {
+        "source": "first",
+        "target": "second"
+      },
+      {
+        "source": "second",
+        "target": "clean"
+      },
+      {
+        "source": "clean",
+        "target": "write"
+      }
+    ]
+  }
+}

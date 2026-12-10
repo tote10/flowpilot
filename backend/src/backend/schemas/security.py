@@ -8,7 +8,9 @@ from backend.schemas.workflows import StrictModel
 
 Role = Literal["owner", "admin", "editor", "viewer"]
 AssignableRole = Literal["admin", "editor", "viewer"]
-Scope = Literal["workflows:read", "workflows:write", "workflows:run"]
+Scope = Literal[
+    "workflows:read", "workflows:write", "workflows:run", "files:read", "files:write"
+]
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]
@@ -83,7 +85,7 @@ class InvitationView(StrictModel):
 
 class KeyInput(StrictModel):
     name: Name
-    scopes: list[Scope] = Field(min_length=1, max_length=3)
+    scopes: list[Scope] = Field(min_length=1, max_length=5)
     expires_in_days: int = Field(default=30, ge=1, le=365)
 
 

@@ -1,0 +1,41 @@
+{
+  "name": "Upsert customer data",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "upsert",
+        "type": "http",
+        "label": "Update customer",
+        "config": {
+          "method": "PUT",
+          "url": "https://crm.example.test/api/customers/upsert",
+          "body": {
+            "external_id": "{{input.external_id}}",
+            "name": "{{input.name}}",
+            "email": "{{input.email}}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "upsert"
+      }
+    ]
+  }
+}

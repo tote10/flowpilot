@@ -6,12 +6,13 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.core.security import decrypt
+from backend.core.security import credential_context, decrypt
 from backend.engine.executor import NodeError
 from backend.integrations.registry import CONNECTORS
-from backend.integrations.sdk import ConnectorContext
+from backend.integrations.sdk import ConnectorContext, StoredArtifact
 from backend.models.security import Credential
 from backend.schemas.workflows import HttpConfig, IntegrationConfig
+from backend.services.files import find_file, store_file
 
 
 def get_credential(
@@ -50,6 +51,9 @@ def run_connector(
     postgres: tuple[str, int, bool] | None,
     mysql: tuple[str, int, bool] | None,
     authorized_http: Callable[[HttpConfig, JsonValue, str, str | None], JsonValue],
+    form_http: Callable[[str, dict[str, str]], JsonValue],
+    probe_http: Callable[[str], JsonValue],
+    ocr_endpoint: str | None,
 ) -> JsonValue:
     connector = CONNECTORS.get(config.connector)
     if connector is None:
@@ -59,22 +63,51 @@ def run_connector(
     if credential is not None:
         if key is None:
             raise NodeError("Credential encryption key is unavailable")
-        associated = f"{workspace_id}:{credential.id}:{credential.kind}".encode()
+        associated = credential_context(workspace_id, credential.id, credential.kind)
         try:
             secret = decrypt(credential.ciphertext, key, associated).decode()
         except (InvalidTag, UnicodeDecodeError):
             raise NodeError("Credential could not be opened") from None
     db.commit()
-    return connector.invoke(
-        params,
-        ConnectorContext(
-            deadline,
-            secret,
-            http,
-            smtp_host,
-            smtp_port,
-            postgres,
-            mysql,
-            authorized_http,
-        ),
-    )
+
+    def read_file(file_id: UUID) -> bytes:
+        item = find_file(db, workspace_id, file_id, load_content=True)
+        if item is None:
+            raise NodeError("Workspace file is missing or expired")
+        value = item.content
+        db.commit()
+        return value
+
+    def save_file(filename: str, value: bytes) -> StoredArtifact:
+        item = store_file(db, workspace_id, filename, value)
+        return StoredArtifact(
+            file_id=item.id,
+            filename=item.filename,
+            media_type=item.media_type,
+            size=item.size,
+        )
+
+    try:
+        result = connector.invoke(
+            params,
+            ConnectorContext(
+                deadline=deadline,
+                secret=secret,
+                http=http,
+                smtp_host=smtp_host,
+                smtp_port=smtp_port,
+                postgres=postgres,
+                mysql=mysql,
+                authorized_http=authorized_http,
+                read_file=read_file,
+                save_file=save_file,
+                form_http=form_http,
+                probe_http=probe_http,
+                ocr_endpoint=ocr_endpoint,
+            ),
+        )
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise

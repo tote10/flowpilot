@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from backend.api.access import Database, audit
 from backend.api.workspaces import Admin, lock_workspace, mutate
-from backend.core.security import digest, encrypt, token
+from backend.core.security import credential_context, digest, encrypt, token
 from backend.models.security import ApiKey, Credential
 from backend.schemas.security import (
     CredentialInput,
@@ -98,7 +98,7 @@ def create_credential(
     if key is None:
         raise HTTPException(503, "Configure the installation credential encryption key")
     credential_id = uuid4()
-    associated = f"{access.workspace_id}:{credential_id}:{data.kind}".encode()
+    associated = credential_context(access.workspace_id, credential_id, data.kind)
     credential = Credential(
         id=credential_id,
         workspace_id=access.workspace_id,

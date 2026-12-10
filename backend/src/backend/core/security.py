@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime
+from uuid import UUID
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -42,3 +43,11 @@ def encrypt(value: bytes, key: bytes, associate: bytes) -> bytes:
 
 def decrypt(value: bytes, key: bytes, associate: bytes) -> bytes:
     return AESGCM(key).decrypt(value[:12], value[12:], associate)
+
+
+def credential_context(workspace_id: UUID, credential_id: UUID, kind: str) -> bytes:
+    return f"{workspace_id}:{credential_id}:{kind}".encode()
+
+
+def webhook_context(workspace_id: UUID, workflow_id: UUID) -> bytes:
+    return f"webhook:{workspace_id}:{workflow_id}".encode()

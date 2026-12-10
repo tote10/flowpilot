@@ -1,0 +1,58 @@
+{
+  "name": "Extract invoice number and total",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "text",
+        "type": "integration",
+        "label": "pdf.extract",
+        "config": {
+          "connector": "pdf.extract",
+          "params": {
+            "file_id": "{{input.file_id}}",
+            "require_text": true
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      },
+      {
+        "id": "fields",
+        "type": "integration",
+        "label": "invoice.read",
+        "config": {
+          "connector": "invoice.read",
+          "params": {
+            "pages": "{{text.pages}}"
+          }
+        },
+        "position": {
+          "x": 500,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "text"
+      },
+      {
+        "source": "text",
+        "target": "fields"
+      }
+    ]
+  }
+}

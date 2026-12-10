@@ -1,0 +1,80 @@
+{
+  "name": "Alert on an unhealthy HTTP response",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "probe",
+        "type": "integration",
+        "label": "http.check",
+        "config": {
+          "connector": "http.check",
+          "params": {
+            "url": "https://api.example.test/health"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      },
+      {
+        "id": "unhealthy",
+        "type": "condition",
+        "label": "Needs alert?",
+        "config": {
+          "left": "{{probe.healthy}}",
+          "operator": "eq",
+          "right": false
+        },
+        "position": {
+          "x": 500,
+          "y": 120
+        }
+      },
+      {
+        "id": "mail",
+        "type": "integration",
+        "label": "smtp.send",
+        "config": {
+          "connector": "smtp.send",
+          "params": {
+            "sender": "automation@example.test",
+            "recipient": "operations@example.test",
+            "subject": "API health check failed",
+            "text": "The configured endpoint returned a non-success HTTP status. Open the FlowPilot run to view the status."
+          },
+          "credential_id": "00000000-0000-4000-8000-000000000000"
+        },
+        "position": {
+          "x": 740,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "probe"
+      },
+      {
+        "source": "probe",
+        "target": "unhealthy"
+      },
+      {
+        "source": "unhealthy",
+        "target": "mail",
+        "branch": "true"
+      }
+    ]
+  }
+}

@@ -4,11 +4,13 @@ import ssl
 from email.message import EmailMessage
 from time import monotonic
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import Field, ValidationError
 
 from backend.engine.executor import NodeError
 from backend.integrations.sdk import Connector, ConnectorContext
+from backend.integrations.tabular import MAX_BYTES
 from backend.schemas.security import Email
 from backend.schemas.workflows import HttpConfig, StrictModel
 
@@ -25,10 +27,18 @@ class TelegramMessage(Message):
     chat_id: str = Field(pattern=r"^-?[0-9]{1,20}$|^@[a-zA-Z0-9_]{5,32}$")
 
 
+class MailAttachment(StrictModel):
+    file_id: UUID
+    filename: str = Field(
+        min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f/\\]+$"
+    )
+
+
 class MailMessage(Message):
     sender: Email
     recipient: Email
     subject: str = Field(min_length=1, max_length=160, pattern=r"^[^\r\n]+$")
+    attachments: list[MailAttachment] = Field(default_factory=list, max_length=3)
 
 
 class MailAuth(StrictModel):
@@ -97,14 +107,28 @@ def smtp_send(data: MailMessage, context: ConnectorContext) -> Delivery:
         auth = MailAuth.model_validate_json(context.secret or "")
     except ValidationError:
         raise NodeError("Invalid SMTP credential") from None
-    timeout = min(5, context.deadline - monotonic())
-    if timeout <= 0:
-        raise NodeError("Execution time limit exceeded")
     message = EmailMessage()
     message["From"] = data.sender
     message["To"] = data.recipient
     message["Subject"] = data.subject
     message.set_content(data.text)
+    total = 0
+    for attachment in data.attachments:
+        if context.read_file is None:
+            raise NodeError("Workspace file access is unavailable")
+        content = context.read_file(attachment.file_id)
+        total += len(content)
+        if total > MAX_BYTES:
+            raise NodeError("Email attachments exceed 128 KiB in total")
+        message.add_attachment(
+            content,
+            maintype="application",
+            subtype="octet-stream",
+            filename=attachment.filename,
+        )
+    timeout = min(5, context.deadline - monotonic())
+    if timeout <= 0:
+        raise NodeError("Execution time limit exceeded")
     try:
         with smtplib.SMTP_SSL(
             context.smtp_host,

@@ -62,11 +62,39 @@ def bearer(
     return response["body"]
 
 
+class GoogleRefresh(StrictModel):
+    client_id: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,256}$")
+    client_secret: str = Field(pattern=r"^[a-zA-Z0-9_.+/-]{1,1024}$")
+    refresh_token: str = Field(pattern=r"^[a-zA-Z0-9_.+/=:-]{1,4096}$")
+
+
 def google_secret(context: ConnectorContext) -> str:
     secret = context.secret or ""
-    if re.fullmatch(r"[a-zA-Z0-9_.+/=:-]{1,4096}", secret) is None:
-        raise NodeError("Invalid Google access token")
-    return secret
+    if re.fullmatch(r"[a-zA-Z0-9_.+/=:-]{1,4096}", secret) is not None:
+        return secret
+    try:
+        refresh = GoogleRefresh.model_validate_json(secret)
+    except ValidationError:
+        raise NodeError("Invalid Google access token or refresh credential") from None
+    if context.form_http is None:
+        raise NodeError("Google token refresh transport is unavailable")
+    try:
+        response = context.form_http(
+            "https://oauth2.googleapis.com/token",
+            {"grant_type": "refresh_token", **refresh.model_dump()},
+        )
+    except NodeError as exc:
+        raise NodeError(
+            "Google access token refresh failed", retryable=exc.retryable
+        ) from None
+    body = response.get("body") if isinstance(response, dict) else None
+    token = body.get("access_token") if isinstance(body, dict) else None
+    if (
+        not isinstance(token, str)
+        or re.fullmatch(r"[a-zA-Z0-9_.+/=:-]{1,4096}", token) is None
+    ):
+        raise NodeError("Google returned an invalid access token")
+    return token
 
 
 def sheet_url(config: SheetRead) -> str:
@@ -132,7 +160,27 @@ def ai_complete(data: Prompt, context: ConnectorContext) -> Completion:
     return Completion(text=text)
 
 
+class Endpoint(StrictModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class EndpointStatus(StrictModel):
+    status: int
+    healthy: bool
+
+
+def check_endpoint(data: Endpoint, context: ConnectorContext) -> EndpointStatus:
+    if context.probe_http is None:
+        raise NodeError("HTTP monitoring transport is unavailable")
+    response = context.probe_http(data.url)
+    status = response.get("status") if isinstance(response, dict) else None
+    if type(status) is not int or not 100 <= status <= 599:
+        raise NodeError("HTTP endpoint returned an invalid status")
+    return EndpointStatus(status=status, healthy=200 <= status < 300)
+
+
 PROVIDER_APIS = {
+    "http.check": Connector(Endpoint, EndpointStatus, check_endpoint),
     "google_sheets.read": Connector(
         SheetRead, SheetValues, sheet_read, "google_sheets_oauth"
     ),

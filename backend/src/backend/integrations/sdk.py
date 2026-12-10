@@ -1,11 +1,19 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from uuid import UUID
 
 from pydantic import BaseModel, JsonValue
 from pydantic_core import ValidationError
 
 from backend.engine.executor import NodeError
-from backend.schemas.workflows import HttpConfig
+from backend.schemas.workflows import HttpConfig, StrictModel
+
+
+class StoredArtifact(StrictModel):
+    file_id: UUID
+    filename: str
+    media_type: str
+    size: int
 
 
 @dataclass(frozen=True)
@@ -20,6 +28,11 @@ class ConnectorContext:
     authorized_http: (
         Callable[[HttpConfig, JsonValue, str, str | None], JsonValue] | None
     ) = None
+    read_file: Callable[[UUID], bytes] | None = None
+    save_file: Callable[[str, bytes], StoredArtifact] | None = None
+    form_http: Callable[[str, dict[str, str]], JsonValue] | None = None
+    probe_http: Callable[[str], JsonValue] | None = None
+    ocr_endpoint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,5 +53,10 @@ class Connector[Config: BaseModel, Output: BaseModel]:
             raise NodeError(
                 "Integration parameters do not match the connector schema"
             ) from None
-        result = self.execute(validated, context)
-        return self.output.model_validate(result).model_dump(mode="json")
+        try:
+            result = self.execute(validated, context)
+            return self.output.model_validate(result).model_dump(mode="json")
+        except ValidationError:
+            raise NodeError(
+                "Integration returned data outside its output schema"
+            ) from None

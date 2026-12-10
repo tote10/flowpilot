@@ -1,0 +1,42 @@
+{
+  "name": "Send an email notification",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "label": "Input",
+        "config": {},
+        "position": {
+          "x": 20,
+          "y": 120
+        }
+      },
+      {
+        "id": "mail",
+        "type": "integration",
+        "label": "smtp.send",
+        "config": {
+          "connector": "smtp.send",
+          "params": {
+            "sender": "automation@example.test",
+            "recipient": "operations@example.test",
+            "subject": "Workflow notification",
+            "text": "{{input.message}}"
+          },
+          "credential_id": "00000000-0000-4000-8000-000000000000"
+        },
+        "position": {
+          "x": 260,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "start",
+        "target": "mail"
+      }
+    ]
+  }
+}

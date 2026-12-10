@@ -3,7 +3,7 @@ from sqlalchemy.engine import Connection
 from alembic import context
 from backend.core.config import Settings
 from backend.db.session import Base, create_database_engine
-from backend.models import security, workflows  # noqa: F401 - register ORM metadata
+from backend.models import files, security, workflows  # noqa: F401 - register ORM metadata
 
 
 def migrate(connection: Connection) -> None:

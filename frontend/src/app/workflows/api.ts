@@ -67,7 +67,7 @@ export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function request<T>(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<T> {
+async function requestResponse(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<Response> {
   let response: Response;
   const headers = new Headers(extraHeaders);
   if (payload !== undefined) headers.set("Content-Type", "application/json");
@@ -103,12 +103,86 @@ async function request<T>(path: string, method = "GET", payload?: unknown, extra
     throw new ApiError(response.status, `The FlowPilot API returned HTTP ${response.status}.`);
   }
 
+  return response;
+}
+
+async function request<T>(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<T> {
+  const response = await requestResponse(path, method, payload, extraHeaders);
   const content = await response.text();
   return content ? JSON.parse(content) : undefined as T;
 }
 
 const workflowPath = (id: string) => `/workflows/${encodeURIComponent(id)}`;
 const workspacePath = (id: string) => `/workspaces/${encodeURIComponent(id)}`;
+const executionPath = (id: string) => `/executions/${encodeURIComponent(id)}`;
+
+export interface WorkspaceFile {
+  id: string;
+  filename: string;
+  size: number;
+  expires_at: string;
+}
+
+export function fileApi(workspaceId: string) {
+  const headers = { "X-Workspace-Id": workspaceId };
+  const path = (id: string) => `/files/${encodeURIComponent(id)}`;
+  return {
+    list: () => request<WorkspaceFile[]>("/files", "GET", undefined, headers),
+    upload: (filename: string, content: string) =>
+      request<WorkspaceFile>("/files", "POST", { filename, content }, headers),
+    remove: (id: string) => request<void>(path(id), "DELETE", undefined, headers),
+    download: async (id: string) => (await requestResponse(path(id), "GET", undefined, headers)).blob(),
+  };
+}
+
+export async function watchExecution(
+  workspaceId: string,
+  executionId: string,
+  signal: AbortSignal,
+  onSnapshot: (execution: Execution) => void,
+): Promise<void> {
+  let reconnect = true;
+  while (reconnect && !signal.aborted) {
+    reconnect = false;
+    const response = await fetch(`${baseUrl}${executionPath(executionId)}/events`, {
+      cache: "no-store",
+      credentials: "include",
+      referrerPolicy: "no-referrer",
+      headers: { Accept: "text/event-stream", "X-Workspace-Id": workspaceId },
+      signal,
+    });
+    if (response.status === 401) {
+      window.dispatchEvent(new Event("flowpilot-session-expired"));
+    }
+    if (!response.ok || !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+      await response.body?.cancel();
+      return;
+    }
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+    if (!reader) return;
+    try {
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += value;
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          if (frame.startsWith("event: execution\ndata: ")) {
+            onSnapshot(JSON.parse(frame.slice("event: execution\ndata: ".length)) as Execution);
+          } else if (frame.startsWith("event: reconnect\n")) {
+            reconnect = true;
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      await reader.cancel();
+    }
+  }
+}
 
 export const accountApi = {
   account: async () => {
@@ -146,9 +220,9 @@ export function workflowApi(workspaceId: string) {
     run: (id: string, input: Json) => send<Execution>(`${workflowPath(id)}/run`, "POST", { input }),
     executions: (id: string, limit: number, offset: number) =>
       send<Execution[]>(`${workflowPath(id)}/executions?limit=${limit}&offset=${offset}`),
-    execution: (id: string) => send<Execution>(`/executions/${encodeURIComponent(id)}`),
-    cancel: (id: string) => send<Execution>(`/executions/${encodeURIComponent(id)}/cancel`, "POST"),
-    replay: (id: string) => send<Execution>(`/executions/${encodeURIComponent(id)}/replay`, "POST"),
+    execution: (id: string) => send<Execution>(executionPath(id)),
+    cancel: (id: string) => send<Execution>(`${executionPath(id)}/cancel`, "POST"),
+    replay: (id: string) => send<Execution>(`${executionPath(id)}/replay`, "POST"),
     webhookUrl: (id: string) => {
       const path = `${baseUrl}/webhooks/${encodeURIComponent(id)}`;
       return path.startsWith("/") && typeof window !== "undefined" ? new URL(path, window.location.origin).href : path;

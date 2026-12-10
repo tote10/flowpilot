@@ -9,6 +9,7 @@ from backend.api import (
     auth,
     connectors,
     events,
+    files,
     operations,
     workflows,
     workspace_secrets,
@@ -23,6 +24,7 @@ for resource in (
     workflows,
     connectors,
     events,
+    files,
     operations,
 ):
     router.include_router(resource.router)
