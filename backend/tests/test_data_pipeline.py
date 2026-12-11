@@ -167,6 +167,14 @@ def test_studio_preview_uses_workspace_scope_and_real_pipeline(security_client):
     assert result.status_code == 200, result.text
     assert result.json()["output_rows"] == [["later", "5"]]
     assert result.json()["input_count"] == 2
+    first = client.post(route, headers=WORKSPACE_HEADER, json={"limit": 1}).json()
+    assert first["output_rows"] == [["now", "2"]]
+    assert first["window_limited"] is True
+    second = client.post(
+        route, headers=WORKSPACE_HEADER, json={"offset": 1, "limit": 1}
+    ).json()
+    assert second["output_rows"] == [["later", "5"]]
+    assert second["window_limited"] is False
     other = client.post("/api/v1/workspaces", json={"name": "Other workspace"}).json()[
         "id"
     ]

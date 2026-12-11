@@ -14,6 +14,7 @@ type Rule = { column: string; comparison: string; type: string; value: Json };
 type Group = { mode: "all" | "any"; conditions: (Group | Rule)[] };
 type Preview = {
   sheets: string[];
+  window_limited: boolean;
   input_columns: string[];
   columns: { name: string; type: string }[];
   input_rows: Json[][];
@@ -24,7 +25,7 @@ type Preview = {
 const formats = ["csv", "xlsx", "json"] as const;
 type Format = typeof formats[number];
 type Combine = { mode: "append" | "inner" | "left"; left_key: string | null; right_key: string | null };
-type OtherSource = { format: Format; sheet: string; combine: Combine };
+type OtherSource = { format: Format; sheet: string; combine: Combine; offset: number };
 const operations: Record<string, string> = {
   filter: "Filter records", select: "Select and reorder columns", deduplicate: "Remove duplicates",
   require: "Require values", rename: "Rename a column", fill: "Fill missing values",
@@ -34,7 +35,7 @@ const operations: Record<string, string> = {
 const types = ["text", "integer", "number", "boolean", "date"];
 const operators: Record<string, string> = { eq: "Equals", ne: "Does not equal", gt: "Greater than", ge: "At least", lt: "Less than", le: "At most", contains: "Contains text", blank: "Is blank" };
 
-export function studioWorkflow(name: string, format: Format, sheet: string, limit: number, stages: Stage[], output: Format, filename: string, header = true, other?: OtherSource): WorkflowDraft {
+export function studioWorkflow(name: string, format: Format, sheet: string, limit: number, stages: Stage[], output: Format, filename: string, header = true, offset = 0, other?: OtherSource): WorkflowDraft {
   const source = format === "xlsx" ? "excel" : format;
   const writer = output === "xlsx" ? "excel" : output;
   const draft: WorkflowDraft = {
@@ -42,7 +43,7 @@ export function studioWorkflow(name: string, format: Format, sheet: string, limi
     definition: {
       nodes: [
         { id: "start", type: "trigger", label: "Input file", position: { x: 40, y: 90 }, config: {} },
-        { id: "source", type: "integration", label: "Read dataset", position: { x: 300, y: 90 }, config: { connector: `${source}.read`, params: { file_id: "{{input.file_id}}", header: format === "json" || header, limit, ...(format === "xlsx" && sheet ? { sheet } : {}) } } },
+        { id: "source", type: "integration", label: "Read dataset", position: { x: 300, y: 90 }, config: { connector: `${source}.read`, params: { file_id: "{{input.file_id}}", header: format === "json" || header, limit, offset, ...(format === "xlsx" && sheet ? { sheet } : {}) } } },
         { id: "pipeline", type: "integration", label: "Apply processing steps", position: { x: other ? 820 : 560, y: 90 }, config: { connector: "table.pipeline", params: { rows: other ? "{{combined.rows}}" : "{{source.rows}}", header: format === "json" || header, operations: stages.filter((step) => step.enabled).map((step) => step.values) } } },
         { id: "export", type: "integration", label: "Save processed file", position: { x: other ? 1080 : 820, y: 90 }, config: { connector: `${writer}.write`, params: { rows: "{{pipeline.rows}}", filename } } },
       ],
@@ -55,7 +56,7 @@ export function studioWorkflow(name: string, format: Format, sheet: string, limi
   };
   if (other) {
     draft.definition.nodes.push(
-      { id: "second", type: "integration", label: "Read second dataset", position: { x: 300, y: 225 }, config: { connector: `${other.format === "xlsx" ? "excel" : other.format}.read`, params: { file_id: "{{input.second_file_id}}", header: true, limit, ...(other.sheet ? { sheet: other.sheet } : {}) } } },
+      { id: "second", type: "integration", label: "Read second dataset", position: { x: 300, y: 225 }, config: { connector: `${other.format === "xlsx" ? "excel" : other.format}.read`, params: { file_id: "{{input.second_file_id}}", header: true, limit, offset: other.offset, ...(other.sheet ? { sheet: other.sheet } : {}) } } },
       { id: "combined", type: "integration", label: "Combine datasets", position: { x: 560, y: 110 }, config: { connector: "table.combine", params: { rows: "{{source.rows}}", right: "{{second.rows}}", ...other.combine } } },
     );
     draft.definition.edges.push({ source: "start", target: "second", branch: null }, { source: "source", target: "combined", branch: null }, { source: "second", target: "combined", branch: null });
@@ -73,6 +74,8 @@ export function Studio({ workspace }: { workspace: Workspace }) {
   const [otherPreview, setOtherPreview] = useState<Preview>();
   const [combine, setCombine] = useState<Combine>({ mode: "append", left_key: null, right_key: null });
   const [limit, setLimit] = useState(100);
+  const [offset, setOffset] = useState(0);
+  const [otherOffset, setOtherOffset] = useState(0);
   const [header, setHeader] = useState(true);
   const [output, setOutput] = useState<Format>("csv");
   const [name, setName] = useState("Process a dataset");
@@ -90,7 +93,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
   const editor = workspace.role !== "viewer";
   const inspect = useMutation({
     mutationFn: (apply: boolean) => request<Preview>(`/files/${encodeURIComponent(selected)}/preview`, "POST", {
-      sheet: sheet || null, limit, header, ...(apply && other ? { other_file_id: other, other_sheet: otherSheet || null, combine } : {}), operations: apply ? stages.filter((step) => step.enabled).map((step) => step.values) : [],
+      sheet: sheet || null, limit, header, offset, ...(apply && other ? { other_file_id: other, other_sheet: otherSheet || null, other_offset: otherOffset, combine } : {}), operations: apply ? stages.filter((step) => step.enabled).map((step) => step.values) : [],
     }, { "X-Workspace-Id": workspace.id }),
     onSuccess: (result, apply) => {
       if (apply) setPreview(result);
@@ -98,13 +101,13 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     },
   });
   const inspectOther = useMutation({
-    mutationFn: () => request<Preview>(`/files/${encodeURIComponent(other)}/preview`, "POST", { sheet: otherSheet || null, limit }, { "X-Workspace-Id": workspace.id }),
+    mutationFn: () => request<Preview>(`/files/${encodeURIComponent(other)}/preview`, "POST", { sheet: otherSheet || null, limit, offset: otherOffset }, { "X-Workspace-Id": workspace.id }),
     onSuccess: setOtherPreview,
   });
   const save = useMutation({
     mutationFn: async (run: boolean) => {
       const workflows = workflowApi(workspace.id);
-      const definition = studioWorkflow(name.trim(), format, sheet, limit, stages, output, `${basename.trim()}.${output}`, header, otherFile ? { format: fileType(otherFile.filename) as Format, sheet: otherSheet, combine } : undefined);
+      const definition = studioWorkflow(name.trim(), format, sheet, limit, stages, output, `${basename.trim()}.${output}`, header, offset, otherFile ? { format: fileType(otherFile.filename) as Format, sheet: otherSheet, combine, offset: otherOffset } : undefined);
       const serialized = JSON.stringify(definition);
       const id = saved?.serialized === serialized ? saved.id : (await workflows.save(saved?.id, definition)).id;
       setSaved({ id, serialized });
@@ -116,7 +119,8 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     },
   });
   const busy = inspect.isPending || inspectOther.isPending || save.isPending;
-  const limitValid = Number.isInteger(limit) && limit >= 1 && limit <= 999;
+  const limitValid = Number.isInteger(limit) && limit >= 1 && limit <= 999 && Number.isInteger(offset) && offset >= 0 && offset <= 100000;
+  const otherOffsetValid = Number.isInteger(otherOffset) && otherOffset >= 0 && otherOffset <= 100000;
   function choose(id: string) {
     setSelected(id); setSheet(""); setInspected(undefined); setPreview(undefined); inspect.reset();
   }
@@ -128,7 +132,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     [next[index], next[index + step]] = [next[index + step], next[index]];
     changeStages(next);
   }
-  const mergeReady = !other || Boolean((header || format === "json") && otherPreview && (combine.mode === "append" || combine.left_key && combine.right_key));
+  const mergeReady = !other || Boolean((header || format === "json") && otherOffsetValid && otherPreview && (combine.mode === "append" || combine.left_key && combine.right_key));
   const canSave = Boolean(editor && inspected && preview && name.trim() && basename.trim() && !/[\\/]/.test(basename) && limitValid && !busy);
   return <div className="product-page">
     <Heading title="Data studio" description="Inspect a dataset, combine processing steps, and save the sequence for future files." />
@@ -140,21 +144,24 @@ export function Studio({ workspace }: { workspace: Workspace }) {
       </select></label>
       {editor && !selected && <UploadArea workspace={workspace.id} accept=".csv,.xlsx,.json" onUpload={(file) => choose(file.id)} />}
       <div className="inline-actions">
+        <label className="field">Skip input records<input disabled={busy} type="number" min={0} max={100000} value={offset} onChange={(event) => { setOffset(Number(event.target.value)); setPreview(undefined); }} /></label>
         {format === "xlsx" && !!inspected?.sheets.length && <label className="field">Worksheet<select disabled={busy} value={sheet} onChange={(event) => { setSheet(event.target.value); setPreview(undefined); }}><option value="">First worksheet</option>{inspected.sheets.map((value) => <option key={value}>{value}</option>)}</select></label>}
         <label className="field">Records to process<input disabled={busy} type="number" min={1} max={999} value={limit || ""} onChange={(event) => { setLimit(Number(event.target.value)); setPreview(undefined); }} /></label>
         <button className="button secondary" disabled={!selected || !limitValid || busy} onClick={() => inspect.mutate(false)}><Eye size={16} /> {inspect.isPending && !inspect.variables ? "Inspecting…" : "Inspect input"}</button>
       </div>
       {format !== "json" && <label className="check-field"><input type="checkbox" disabled={busy} checked={header} onChange={(event) => { setHeader(event.target.checked); setPreview(undefined); }} /> First row contains column headings</label>}
       <p className="hint">Inspect the input again after changing worksheet or header settings. JSON uses an array of flat records. Previews show up to ten records.</p>
-      <Failure error={files.error || inspect.error} />
+      <Failure error={files.error || (!inspect.variables ? inspect.error : null)} />
+      {inspected?.window_limited && <p className="notice info">More records follow this window. Increase the limit or change how many records to skip.</p>}
       {inspected && <PreviewTable title="Input preview" columns={inspected.input_columns} rows={inspected.input_rows} count={inspected.input_count} />}
     </section>
     {inspected && <>
       <section className="product-panel setup-form"><h2>Combine datasets (optional)</h2>
         <label className="field">Second workspace file<select disabled={busy || !(header || format === "json")} value={other} onChange={(event) => { setOther(event.target.value); setOtherSheet(""); setOtherPreview(undefined); setPreview(undefined); }}><option value="">Use one dataset</option>{files.data?.filter((file) => formats.includes(fileType(file.filename) as Format)).map((file) => <option key={file.id} value={file.id}>{file.filename}</option>)}</select></label>
         {other && <><div className="inline-actions">
+          <label className="field">Skip records in second file<input disabled={busy} type="number" min={0} max={100000} value={otherOffset} onChange={(event) => { setOtherOffset(Number(event.target.value)); setPreview(undefined); }} /></label>
           {!!otherPreview?.sheets.length && <label className="field">Second worksheet<select value={otherSheet} onChange={(event) => { setOtherSheet(event.target.value); setPreview(undefined); }}><option value="">First worksheet</option>{otherPreview.sheets.map((name) => <option key={name}>{name}</option>)}</select></label>}
-          <button className="button secondary" disabled={busy} onClick={() => inspectOther.mutate()}>Inspect second file</button>
+          <button className="button secondary" disabled={busy || !otherOffsetValid || !limitValid} onClick={() => inspectOther.mutate()}>Inspect second file</button>
           <label className="field">Join mode<select value={combine.mode} onChange={(event) => { setCombine({ ...combine, mode: event.target.value as Combine["mode"] }); setPreview(undefined); }}><option value="append">Append matching columns</option><option value="inner">Keep matching records</option><option value="left">Keep all first-file records</option></select></label>
           {combine.mode !== "append" && <>{selectColumn("First file key", combine.left_key, inspected.input_columns, (value) => { setCombine({ ...combine, left_key: value || null }); setPreview(undefined); })}{selectColumn("Second file key", combine.right_key, otherPreview?.input_columns ?? [], (value) => { setCombine({ ...combine, right_key: value || null }); setPreview(undefined); })}</>}
         </div><p className="hint">Both files need column headings. Append uses matching column names and order. Join uses exact values and matching types.</p></>}
@@ -184,7 +191,8 @@ export function Studio({ workspace }: { workspace: Workspace }) {
       </section>
       {preview && <section className="product-panel setup-form">
         <PreviewTable title="Processed preview" columns={preview.columns.map(({ name, type }) => `${name} · ${type}`)} rows={preview.output_rows} count={preview.output_count} />
-        <p role="status">Processed {preview.input_count} input records and produced {preview.output_count} records.</p>
+        <p role="status">Processed {preview.input_count} input {preview.input_count === 1 ? "record" : "records"} and produced {preview.output_count} {preview.output_count === 1 ? "record" : "records"}.</p>
+        {preview.window_limited && <p className="notice info">The export uses this selected window. Additional source records follow it.</p>}
         {editor && <><div className="inline-actions">
           <label className="field">Export format<select value={output} onChange={(event) => setOutput(event.target.value as Format)}>{formats.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label>
           <label className="field">Output filename<input maxLength={110} value={basename} onChange={(event) => setBasename(event.target.value)} /></label>

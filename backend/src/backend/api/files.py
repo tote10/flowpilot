@@ -281,6 +281,8 @@ def delete_file(file_id: UUID, db: Database, access: Write) -> Response:
 
 class PreviewConfig(StrictModel):
     header: bool = True
+    offset: int = Field(default=0, ge=0, le=100_000)
+    other_offset: int = Field(default=0, ge=0, le=100_000)
     other_file_id: UUID | None = None
     other_sheet: str | None = Field(default=None, max_length=31)
     combine: CombineOptions | None = None
@@ -295,19 +297,25 @@ def preview_source(
     limit: int,
     header: bool,
     sheet: str | None,
-) -> tuple[Table, list[str]]:
+    offset: int,
+) -> tuple[Table, list[str], bool]:
     suffix = PurePath(file.filename).suffix.lower()
-    source = ReadRows(file_id=file.id, limit=limit, header=header or suffix == ".json")
+    has_header = header or suffix == ".json"
+    source = ReadRows(
+        file_id=file.id, limit=limit + 1, offset=offset, header=has_header
+    )
+    sheets = []
     if suffix == ".xlsx":
-        worksheets = excel_sheets(source, context)
-        return excel_read(
-            ReadWorkbook(**source.model_dump(), sheet=sheet), context
-        ), worksheets.sheets
-    if suffix == ".csv":
-        return csv_read(source, context), []
-    if suffix == ".json":
-        return json_read(source, context), []
-    raise NodeError("Choose a CSV, XLSX or JSON file")
+        sheets = excel_sheets(source, context).sheets
+        table = excel_read(ReadWorkbook(**source.model_dump(), sheet=sheet), context)
+    elif suffix == ".csv":
+        table = csv_read(source, context)
+    elif suffix == ".json":
+        table = json_read(source, context)
+    else:
+        raise NodeError("Choose a CSV, XLSX or JSON file")
+    size = limit + int(has_header)
+    return Table(rows=table.rows[:size]), sheets, len(table.rows) > size
 
 
 @router.post("/{file_id}/preview")
@@ -327,8 +335,8 @@ def preview_table(
     )
     header = config.header or suffix == ".json"
     try:
-        table, sheets = preview_source(
-            item, context, config.limit, header, config.sheet
+        table, sheets, limited = preview_source(
+            item, context, config.limit, header, config.sheet, config.offset
         )
         if not table.rows:
             raise NodeError("The file has no records or column headings to inspect")
@@ -340,9 +348,15 @@ def preview_table(
             other = find_file(db, access.workspace_id, config.other_file_id)
             if other is None:
                 raise HTTPException(404, "Second file is missing or expired")
-            right, _ = preview_source(
-                other, context, config.limit, True, config.other_sheet
+            right, _, right_limited = preview_source(
+                other,
+                context,
+                config.limit,
+                True,
+                config.other_sheet,
+                config.other_offset,
             )
+            limited |= right_limited
             table = combine_tables(
                 CombineInput(
                     rows=table.rows, right=right.rows, **config.combine.model_dump()
@@ -378,6 +392,7 @@ def preview_table(
 
     return {
         "sheets": sheets,
+        "window_limited": limited,
         "input_columns": input_rows[0],
         "columns": result.columns,
         "input_rows": sample(input_rows),
