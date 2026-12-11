@@ -1,0 +1,294 @@
+[
+  {
+    "id": "api-monitor",
+    "name": "Alert on an unhealthy HTTP response",
+    "category": "automation",
+    "files": [],
+    "parameters": {},
+    "configuration": [
+      "Replace the probe URL, SMTP sender and recipient. Allow the probe origin."
+    ],
+    "credentials": [
+      {
+        "node_id": "mail",
+        "kind": "smtp_login"
+      }
+    ],
+    "connectors": [
+      "http.check",
+      "smtp.send"
+    ],
+    "sample_input": {},
+    "expected": "A non-2xx response runs the email step. A 2xx response skips it."
+  },
+  {
+    "id": "clean-csv",
+    "name": "Clean active customer CSV",
+    "category": "data",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "customers.csv"
+      }
+    ],
+    "parameters": {},
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "csv.read",
+      "table.clean",
+      "csv.write"
+    ],
+    "sample_input": {},
+    "expected": "clean-customers.csv contains email,name and ada@example.test,Ada."
+  },
+  {
+    "id": "clean-excel",
+    "name": "Clean and merge spreadsheets",
+    "category": "data",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "orders-east.xlsx"
+      },
+      {
+        "input": "second_file_id",
+        "sample": "orders-west.xlsx"
+      }
+    ],
+    "parameters": {},
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "excel.read",
+      "table.clean",
+      "excel.write"
+    ],
+    "sample_input": {},
+    "expected": "clean-orders.xlsx contains O-101, O-102 and O-103 once each."
+  },
+  {
+    "id": "customer-sync",
+    "name": "Upsert customer data",
+    "category": "automation",
+    "files": [],
+    "parameters": {
+      "external_id": "string",
+      "name": "string",
+      "email": "string"
+    },
+    "configuration": [
+      "Replace the CRM URL and allow its origin. Use an idempotent PUT endpoint."
+    ],
+    "credentials": [],
+    "connectors": [
+      "http"
+    ],
+    "sample_input": {
+      "external_id": "C-102",
+      "name": "Ada Example",
+      "email": "ada@example.test"
+    },
+    "expected": "The configured endpoint receives one PUT with the supplied customer fields."
+  },
+  {
+    "id": "daily-business-report",
+    "name": "Email a daily order report",
+    "category": "data",
+    "files": [],
+    "parameters": {},
+    "configuration": [
+      "Create a read-only daily_orders table, set PostgreSQL and SMTP endpoints, and replace the sender and recipient. Add a schedule after a successful manual run."
+    ],
+    "credentials": [
+      {
+        "node_id": "orders",
+        "kind": "postgres_login"
+      },
+      {
+        "node_id": "mail",
+        "kind": "smtp_login"
+      }
+    ],
+    "connectors": [
+      "postgres.read_rows",
+      "excel.write",
+      "smtp.send"
+    ],
+    "sample_input": {},
+    "expected": "The approved relay receives an XLSX attachment with the order query results."
+  },
+  {
+    "id": "database-to-spreadsheet",
+    "name": "Append database orders to Sheets",
+    "category": "data",
+    "files": [],
+    "parameters": {},
+    "configuration": [
+      "Set the read-only PostgreSQL endpoint, spreadsheet ID and range. Allow Google Sheets and the OAuth origin when using refresh."
+    ],
+    "credentials": [
+      {
+        "node_id": "orders",
+        "kind": "postgres_login"
+      },
+      {
+        "node_id": "sheet",
+        "kind": "google_sheets_oauth"
+      }
+    ],
+    "connectors": [
+      "postgres.read_rows",
+      "google_sheets.append"
+    ],
+    "sample_input": {},
+    "expected": "One append is accepted and the response reports updated_rows."
+  },
+  {
+    "id": "email-notification",
+    "name": "Send an email notification",
+    "category": "automation",
+    "files": [],
+    "parameters": {
+      "message": "string"
+    },
+    "configuration": [
+      "Configure the approved TLS relay and replace the sender and recipient."
+    ],
+    "credentials": [
+      {
+        "node_id": "mail",
+        "kind": "smtp_login"
+      }
+    ],
+    "connectors": [
+      "smtp.send"
+    ],
+    "sample_input": {
+      "message": "A new order is ready for review."
+    },
+    "expected": "The approved SMTP relay accepts the message."
+  },
+  {
+    "id": "extract-document",
+    "name": "Extract PDF text",
+    "category": "documents",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "invoice.pdf"
+      }
+    ],
+    "parameters": {},
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "pdf.extract"
+    ],
+    "sample_input": {},
+    "expected": "The first page contains INV-1042 and 1,240.50 USD."
+  },
+  {
+    "id": "extract-email",
+    "name": "Extract email and attachments",
+    "category": "documents",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "report.eml"
+      }
+    ],
+    "parameters": {},
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "email.extract"
+    ],
+    "sample_input": {},
+    "expected": "The message yields a stored customers.csv attachment."
+  },
+  {
+    "id": "invoice-register",
+    "name": "Export invoice register",
+    "category": "automation",
+    "files": [],
+    "parameters": {
+      "invoices": "array"
+    },
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "excel.write"
+    ],
+    "sample_input": {
+      "invoices": [
+        {
+          "reference": "INV-1042",
+          "customer": "Example Trading",
+          "total": 1240.5
+        }
+      ]
+    },
+    "expected": "The inline XLSX contains one row for INV-1042 with total 1240.50."
+  },
+  {
+    "id": "order-priority",
+    "name": "Route incoming orders",
+    "category": "automation",
+    "files": [],
+    "parameters": {
+      "order_id": "string",
+      "priority": "string"
+    },
+    "configuration": [],
+    "credentials": [],
+    "connectors": [],
+    "sample_input": {
+      "order_id": "O-101",
+      "priority": "high"
+    },
+    "expected": "Order O-101 is routed to expedite."
+  },
+  {
+    "id": "process-invoice",
+    "name": "Extract invoice number and total",
+    "category": "documents",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "invoice.pdf"
+      }
+    ],
+    "parameters": {},
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "pdf.extract",
+      "invoice.read"
+    ],
+    "sample_input": {},
+    "expected": "reference=INV-1042, amount=1240.50, currency=USD."
+  },
+  {
+    "id": "process-scanned-invoice",
+    "name": "Recognize and process a scanned invoice",
+    "category": "documents",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "scanned-invoice.pdf"
+      }
+    ],
+    "parameters": {},
+    "configuration": [
+      "Enable the private OCR service and allow its origin."
+    ],
+    "credentials": [],
+    "connectors": [
+      "pdf.ocr",
+      "invoice.read"
+    ],
+    "sample_input": {},
+    "expected": "reference=INV-1042, amount=1240.50, currency=USD."
+  }
+]

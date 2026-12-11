@@ -1,0 +1,4 @@
+email,name,status
+ada@example.test, Ada ,active
+ada@example.test,Ada,active
+pat@example.test,Pat,inactive

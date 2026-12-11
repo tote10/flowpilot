@@ -1,0 +1,21 @@
+From: sender@example.test
+Subject: Customer export
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="FlowPilotSyntheticSample"
+
+--FlowPilotSyntheticSample
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Please review the attached export.
+
+--FlowPilotSyntheticSample
+Content-Type: text/csv
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="customers.csv"
+MIME-Version: 1.0
+
+ZW1haWwsbmFtZSxzdGF0dXMKYWRhQGV4YW1wbGUudGVzdCwgQWRhICxhY3RpdmUKYWRhQGV4YW1w
+bGUudGVzdCxBZGEsYWN0aXZlCnBhdEBleGFtcGxlLnRlc3QsUGF0LGluYWN0aXZlCg==
+
+--FlowPilotSyntheticSample--
