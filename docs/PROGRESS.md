@@ -1,5 +1,7 @@
 # Development Progress
 
+See [configurable automation](NEXT_PHASE.md) for the current milestones, verification and next implementation step.
+
 ## Completed
 - Python and Node.js environments.
 - Docker and Docker Compose installation.
