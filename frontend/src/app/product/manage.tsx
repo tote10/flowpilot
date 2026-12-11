@@ -8,13 +8,43 @@ import { canManageWorkspace, WorkspaceDialog, WorkspaceMembers } from "../workfl
 import { catalogApi, productApi } from "./api";
 import { ButtonLink, dateTime, Failure, Heading, human, Load, Pages, State, Status } from "./ui";
 
+const serviceNames: Record<string, [string, string]> = {
+  "ai.complete": ["Generate text with an AI provider", "Send a prompt to an approved OpenAI-compatible model."],
+  "csv.read": ["Read a CSV file", "Extract headers and rows from a stored CSV."],
+  "csv.write": ["Create a CSV file", "Export workflow rows as a downloadable CSV."],
+  "excel.read": ["Read an Excel sheet", "Extract rows and headers from an XLSX workbook."],
+  "excel.write": ["Create an Excel workbook", "Write workflow data to an XLSX file."],
+  "pdf.extract": ["Extract text from a PDF", "Read selectable text from PDF pages."],
+  "pdf.generate": ["Generate a PDF document", "Lay out text in a downloadable PDF."],
+  "pdf.ocr": ["Recognize text in a scanned PDF", "Use the optional local OCR service."],
+  "invoice.read": ["Read invoice fields", "Extract a labeled invoice reference and total from text."],
+  "table.clean": ["Clean tabular data", "Filter, deduplicate and sort rows."],
+  "table.group": ["Summarize tabular data", "Group rows and calculate totals or averages."],
+  "email.extract": ["Read an email file", "Extract the message and supported attachments from an EML file."],
+  "smtp.send": ["Send email through SMTP", "Send a message through an approved mail relay."],
+  "slack.send": ["Send a Slack message", "Post a workflow notification to a configured Slack destination."],
+  "discord.send": ["Send a Discord message", "Post a workflow notification to a configured Discord destination."],
+  "telegram.send": ["Send a Telegram message", "Send a notification through a configured Telegram bot."],
+  "google_sheets.read": ["Read a Google Sheets range", "Retrieve cells from an authorized spreadsheet."],
+  "google_sheets.append": ["Append to Google Sheets", "Write workflow rows to an authorized spreadsheet."],
+  "http.check": ["Check an HTTP endpoint", "Check availability at an approved URL."],
+  "mysql.read_rows": ["Read rows from MySQL", "Query an approved MySQL connection."],
+  "postgres.read_rows": ["Read rows from PostgreSQL", "Query an approved PostgreSQL connection."],
+};
 function group(key: string) {
-  if (/^(postgres|mysql)\./.test(key)) return "Databases";
-  if (/^(smtp|email|slack|telegram|discord)\./.test(key)) return "Communication";
-  if (/^(csv|excel|pdf|invoice|table)\./.test(key)) return "Files and data";
-  return "Services";
+  if (/^(postgres|mysql|google_sheets)\./.test(key)) return "Databases and spreadsheets";
+  if (/^(smtp|email|slack|telegram|discord)\./.test(key)) return "Messaging";
+  if (/^(csv|excel|pdf|invoice|table)\./.test(key)) return "Documents and data";
+  return "Web services and AI";
 }
-
+const serviceGroups = ["Documents and data", "Databases and spreadsheets", "Messaging", "Web services and AI"];
+const scopeLabels: Record<string, string> = {
+  "workflows:read": "View workflows",
+  "workflows:write": "Edit workflows",
+  "workflows:run": "Start executions",
+  "files:read": "View and download files",
+  "files:write": "Upload and remove files",
+};
 function evidence(key: string) {
   if (/^(google_sheets|slack|telegram|discord)\./.test(key)) return "Live provider verification pending";
   if (/^(ai)\./.test(key)) return "Local API contract tested";
@@ -27,18 +57,21 @@ export function Integrations({ workspace }: { workspace: Workspace }) {
   const connectors = useQuery({ queryKey: ["connectors"], queryFn: catalogApi.connectors, staleTime: 300_000 });
   const [term, setTerm] = useState("");
   const [category, setCategory] = useState("");
-  const matches = connectors.data?.filter(({ key }) => (!category || group(key) === category) && human(key).toLowerCase().includes(term.toLowerCase().trim()));
+  const matches = connectors.data?.filter(({ key }) => (!category || group(key) === category) && [key, ...(serviceNames[key] ?? [])].join(" ").toLowerCase().includes(term.toLowerCase().trim()));
   return <div className="product-page"><Heading title="Integrations" description="Find the actions available in your installation and see what each one needs." actions={canManageWorkspace(workspace) && <ButtonLink href="/credentials"><KeyRound size={16} /> Credentials</ButtonLink>} />
-    <div className="table-tools template-tools"><label className="search-field"><Search size={17} /><input aria-label="Search integrations" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Search integrations…" /></label><select aria-label="Integration category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{["Communication", "Databases", "Files and data", "Services"].map((item) => <option key={item}>{item}</option>)}</select></div>
+    <div className="table-tools template-tools"><label className="search-field"><Search size={17} /><input aria-label="Search integrations" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Search integrations…" /></label><select aria-label="Integration category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{serviceGroups.map((item) => <option key={item}>{item}</option>)}</select></div>
     <Failure error={connectors.error} retry={() => void connectors.refetch()} />{connectors.isPending && <Load />}
     {matches?.length === 0 && <State icon={<Cable size={23} />} title="No matching actions" />}
-    <div className="integration-grid">{matches?.map((connector) => {
-      const name = group(connector.key);
-      const Icon = name === "Communication" ? Mail : name === "Databases" ? Database : name === "Files and data" ? FileText : Cable;
-      return <article className="product-panel integration-card" key={connector.key}><span className="tile-icon tone-purple"><Icon size={19} /></span><h2>{human(connector.key)}</h2><p>{evidence(connector.key)}</p>
-        <small>{connector.credential_kind ? `Requires ${human(connector.credential_kind)}` : "No stored credential required"}</small>
-        <details><summary>Configuration and output</summary><p>Inputs {Object.keys(connector.config_schema.properties ?? {}).map(human).join(", ") || "none"}</p><p>Required {connector.config_schema.required?.map(human).join(", ") || "none"}</p><p>Outputs {Object.keys(connector.output_schema.properties ?? {}).map(human).join(", ") || "see execution"}</p></details>
-      </article>;
+    <div className="service-directory">{serviceGroups.map((name) => {
+      const items = matches?.filter(({ key }) => group(key) === name);
+      if (!items?.length) return null;
+      const Icon = name === "Messaging" ? Mail : name === "Databases and spreadsheets" ? Database : name === "Documents and data" ? FileText : Cable;
+      return <section className="service-group" key={name}><h2>{name}</h2>{items.map((connector) => {
+        const [title, description] = serviceNames[connector.key] ?? [human(connector.key), ""];
+        return <article className="service-row" key={connector.key}><span className="tile-icon"><Icon size={17} /></span><div><h3>{title}</h3><p>{description}</p><small>{evidence(connector.key)}{connector.credential_kind && " · Workspace credential required"}</small></div>
+          <details><summary>Requirements</summary><p>Inputs {Object.keys(connector.config_schema.properties ?? {}).map(human).join(", ") || "none"}</p><p>Required {connector.config_schema.required?.map(human).join(", ") || "none"}</p><p>Outputs {Object.keys(connector.output_schema.properties ?? {}).map(human).join(", ") || "see execution"}</p></details>
+        </article>;
+      })}</section>;
     })}</div>
   </div>;
 }
@@ -64,7 +97,7 @@ export function Credentials({ workspace }: { workspace: Workspace }) {
   } });
   if (!admin) return <div className="product-page"><Heading title="Credentials" description="Workspace credentials are managed by owners and administrators." /><State title="Administrator access required" icon={<KeyRound size={23} />} /></div>;
   return <div className="product-page"><Heading title="Credentials" description="Manage encrypted credentials available to your workspace integrations." actions={<button className="button primary" onClick={() => setOpen(true)}><Plus size={16} /> Add credential</button>} />
-    <section className="product-panel"><Failure error={list.error || remove.error} retry={list.isError ? () => void list.refetch() : undefined} />{list.isPending && <Load />}
+    <p className="hint">Secrets are encrypted and are unavailable for retrieval after saving. Create a replacement and update its workflows before deleting an old credential.</p><section className="product-panel"><Failure error={list.error || remove.error} retry={list.isError ? () => void list.refetch() : undefined} />{list.isPending && <Load />}
       {list.data?.length === 0 && <State icon={<KeyRound size={23} />} title="No credentials here" description="Add a credential when your workflow needs to access a service." />}
       {!!list.data?.length && <div className="table-scroll"><table className="product-table"><thead><tr><th>Name</th><th>Type</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{list.data.slice(0, 20).map((item) => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{human(item.kind)}</td><td>{dateTime(item.updated_at)}</td><td><button className="button danger" disabled={remove.isPending} onClick={() => { if (window.confirm(`Delete ${item.name}? Workflows that use it may stop working.`)) remove.mutate(item.id); }}>Delete</button></td></tr>)}</tbody></table></div>}
       <Pages offset={offset} limit={20} more={(list.data?.length ?? 0) > 20} setOffset={setOffset} />
@@ -112,29 +145,31 @@ const scopes = ["workflows:read", "workflows:write", "workflows:run", "files:rea
 export function Settings({ workspace, account, reset }: { workspace: Workspace; account: Account; reset: () => void }) {
   const admin = canManageWorkspace(workspace);
   const api = productApi(workspace.id);
+  const [tab, setTab] = useState("Account");
   const [offset, setOffset] = useState(0);
   const [name, setName] = useState("");
   const [permissions, setPermissions] = useState<string[]>([]);
   const [issued, setIssued] = useState("");
-  const keys = useQuery({ queryKey: ["api-keys", workspace.id], queryFn: api.keys, enabled: admin });
-  const audit = useQuery({ queryKey: ["audit", workspace.id, offset], queryFn: () => api.audit(21, offset), enabled: admin });
+  const keys = useQuery({ queryKey: ["api-keys", workspace.id], queryFn: api.keys, enabled: admin && tab === "API keys" });
+  const audit = useQuery({ queryKey: ["audit", workspace.id, offset], queryFn: () => api.audit(21, offset), enabled: admin && tab === "Audit history" });
   const create = useMutation({ mutationFn: () => api.issueKey(name, permissions), onSuccess: (value) => { setIssued(value.token); setName(""); setPermissions([]); void keys.refetch(); } });
   const remove = useMutation({ mutationFn: api.revokeKey, onSuccess: () => void keys.refetch() });
   function submit(event: FormEvent) { event.preventDefault(); if (!create.isPending && name.trim() && permissions.length) create.mutate(); }
   return <div className="product-page"><Heading title="Settings" description="Review your account and workspace administration controls." />
-    <section className="product-panel setup-form"><h2>Account</h2><dl className="result-values"><div><dt>Email</dt><dd>{account.email}</dd></div><div><dt>Workspace role</dt><dd>{human(workspace.role)}</dd></div></dl><div><button className="button secondary" onClick={reset}>Request password reset</button></div></section>
-    {admin && <><section className="product-panel setup-form"><h2>API keys</h2><p>Issue a key with the minimum permissions it needs. New keys expire in 30 days.</p>
-      <form className="stacked-form" onSubmit={submit}><label className="field">Key name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label><fieldset><legend>Permissions</legend><div className="inline-actions">{scopes.map((scope) => <label className="check-field" key={scope}><input type="checkbox" checked={permissions.includes(scope)} onChange={(event) => setPermissions(event.target.checked ? [...permissions, scope] : permissions.filter((value) => value !== scope))} />{scope}</label>)}</div></fieldset>
+    <div className="settings-tabs" aria-label="Settings sections">{(admin ? ["Account", "API keys", "Audit history"] : ["Account"]).map((item) => <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>
+    {tab === "Account" && <section className="product-panel setup-form"><h2>Account</h2><dl className="result-values"><div><dt>Email</dt><dd>{account.email}</dd></div><div><dt>Workspace role</dt><dd>{human(workspace.role)}</dd></div></dl><div><button className="button secondary" onClick={reset}>Request password reset</button></div></section>}
+    {admin && tab === "API keys" && <section className="product-panel setup-form"><h2>API keys</h2><p>Issue a key with the minimum permissions it needs. New keys expire in 30 days.</p>
+      <form className="stacked-form" onSubmit={submit}><label className="field">Key name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label><fieldset><legend>Permissions</legend><div className="inline-actions">{scopes.map((scope) => <label className="check-field" key={scope}><input type="checkbox" checked={permissions.includes(scope)} onChange={(event) => setPermissions(event.target.checked ? [...permissions, scope] : permissions.filter((value) => value !== scope))} />{scopeLabels[scope]}</label>)}</div></fieldset>
         <div><button className="button primary" disabled={create.isPending || !permissions.length}>{create.isPending ? "Issuing…" : "Issue key"}</button></div></form>
       {issued && <div className="notice info"><label className="field">Copy this key now<input readOnly value={issued} onFocus={(event) => event.target.select()} /></label><button className="button secondary" onClick={() => setIssued("")}>Hide key</button></div>}
       <Failure error={keys.error || create.error || remove.error} />
       {keys.isPending && <Load />}{keys.data?.length === 0 && <p>No API keys have been issued.</p>}
-      <ul className="member-list">{keys.data?.map((key) => <li key={key.id}><span><strong>{key.name}</strong><br /><small>{key.scopes.join(", ")} · Expires {dateTime(key.expires_at)}</small></span><button className="button danger" disabled={remove.isPending} onClick={() => { if (window.confirm(`Revoke ${key.name}? Applications using it will lose access.`)) remove.mutate(key.id); }}>Revoke</button></li>)}</ul>
-    </section>
-    <section className="product-panel"><div className="panel-title"><div><h2>Audit history</h2><p>Workspace changes and security activity</p></div></div><Failure error={audit.error} />{audit.isPending && <Load />}
+      <ul className="member-list">{keys.data?.map((key) => <li key={key.id}><span><strong>{key.name}</strong><br /><small>{key.scopes.map((scope) => scopeLabels[scope] ?? scope).join(", ")} · Expires {dateTime(key.expires_at)}</small></span><button className="button danger" disabled={remove.isPending} onClick={() => { if (window.confirm(`Revoke ${key.name}? Applications using it will lose access.`)) remove.mutate(key.id); }}>Revoke</button></li>)}</ul>
+    </section>}
+    {admin && tab === "Audit history" && <section className="product-panel"><div className="panel-title"><div><h2>Audit history</h2><p>Workspace changes and security activity</p></div></div><Failure error={audit.error} />{audit.isPending && <Load />}
       {audit.data?.length === 0 && <State icon={<FileText size={21} />} title="No audit events" />}
       {!!audit.data?.length && <div className="table-scroll"><table className="product-table"><thead><tr><th>Action</th><th>Actor</th><th>Time</th></tr></thead><tbody>{audit.data.slice(0, 20).map((event) => <tr key={event.id}><td>{human(event.action)}</td><td>{event.user_id ? event.user_id.slice(0, 8) : event.api_key_id ? "API key" : "System"}</td><td>{dateTime(event.created_at)}</td></tr>)}</tbody></table></div>}
       <Pages offset={offset} limit={20} more={(audit.data?.length ?? 0) > 20} setOffset={setOffset} />
-    </section></>}
+    </section>}
   </div>;
 }
