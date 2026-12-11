@@ -105,7 +105,4 @@ The [browser run record](screenshots/browser-results.json), [axe results](screen
 
 ### Screenshots
 
-- [Sign in](screenshots/01-sign-in.png), [desktop overview](screenshots/08-overview-desktop.png), [dark overview](screenshots/12-overview-dark.png), [laptop](screenshots/13-overview-laptop.png), [tablet](screenshots/14-overview-tablet.png)
-- [Template library](screenshots/02-template-library.png), [guided CSV setup](screenshots/03-guided-csv.png), [mobile library](screenshots/10-templates-mobile.png), [mobile setup](screenshots/11-guided-mobile.png)
-- [Workflow directory](screenshots/15-workflow-list.png), [workflow editor](screenshots/05-workflow-editor.png), [successful result](screenshots/04-execution-result.png), [execution error](screenshots/07-execution-error.png), [Files](screenshots/09-files.png)
-- [Schedules](screenshots/06-schedules.png), [Integrations](screenshots/18-integrations.png), [Credentials](screenshots/16-credentials.png), [Team](screenshots/17-team.png), [Settings](screenshots/19-settings.png)
+See the [current localhost screenshots](LOCAL_APPLICATION_REPAIR.md#browser-screenshots).
