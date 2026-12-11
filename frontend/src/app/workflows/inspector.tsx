@@ -1,14 +1,15 @@
 import { Copy, Link2, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { IntegrationFields } from "../product/schema-fields";
+import { IntegrationFields, upstreamIds } from "../product/schema-fields";
 import type { Branch, Json } from "./api";
-import { nodeOptions, type BoardNode } from "./graph";
+import { nodeOptions, type BoardNode, type BoardEdge } from "./graph";
 
 export function NodeInspector({
-  node, nodes, workspaceId, canListCredentials, onChange, onConnect, onRemove, onDuplicate,
+  node, nodes, edges, workspaceId, canListCredentials, onChange, onConnect, onRemove, onDuplicate,
 }: {
   node: BoardNode;
   nodes: BoardNode[];
+  edges: BoardEdge[];
   workspaceId: string;
   canListCredentials: boolean;
   onChange: (data: BoardNode["data"]) => void;
@@ -20,6 +21,17 @@ export function NodeInspector({
   const [branch, setBranch] = useState<Exclude<Branch, null>>("true");
   const { kind, label, fields } = node.data;
   const { icon: Icon, label: typeLabel } = nodeOptions[kind];
+  const upstream = upstreamIds(node.id, edges);
+  const references = nodes.filter((candidate) => upstream.has(candidate.id) && candidate.data.kind !== "trigger").map((candidate) => {
+    let connector: string | undefined;
+    if (candidate.data.kind === "integration") {
+      try {
+        const config: unknown = JSON.parse(candidate.data.fields.advanced ?? "{}");
+        if (config && typeof config === "object" && "connector" in config && typeof config.connector === "string") connector = config.connector;
+      } catch { /* Incomplete configuration remains editable. */ }
+    }
+    return { id: candidate.id, label: candidate.data.label, connector };
+  });
   const targets = nodes.filter((other) => other.id !== node.id && other.data.kind !== "trigger");
 
   function setField(key: keyof BoardNode["data"]["fields"], value: string) {
@@ -55,7 +67,7 @@ export function NodeInspector({
           <label className="field">Retries<select value={fields.retries ?? "0"} onChange={(event) => setField("retries", event.target.value)}>{["0", "1", "2", "3"].map((count) => <option key={count}>{count}</option>)}</select></label>
         </>
       )}
-      {kind === "integration" && <IntegrationFields workspace={workspaceId} canListCredentials={canListCredentials} source={fields.advanced ?? "{}"} onChange={(value) => setField("advanced", value)} references={["{{input}}", ...nodes.filter((candidate) => candidate.id !== node.id && candidate.data.kind !== "trigger").map((candidate) => `{{${candidate.id}}}`)]} />}
+      {kind === "integration" && <IntegrationFields workspace={workspaceId} canListCredentials={canListCredentials} source={fields.advanced ?? "{}"} onChange={(value) => setField("advanced", value)} references={references} />}
       {(kind === "for_each" || kind === "subworkflow") && <AdvancedNodeFields kind={kind} source={fields.advanced ?? "{}"} onChange={(value) => setField("advanced", value)} />}
       {kind !== "trigger" && <p className="hint">Reference values in JSON with <code>{'"{{input.key}}"'}</code> or <code>{'"{{node-id.key}}"'}</code>.</p>}
       {!!targets.length && (

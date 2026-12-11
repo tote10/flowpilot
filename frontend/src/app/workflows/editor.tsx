@@ -12,6 +12,7 @@ import {
   advancedKinds, connectionError, exampleInput, fromBoardEdge, fromBoardNode, jsonValue, nodeOptions, nodeTypes,
   toBoardEdge, toBoardNode, type BoardEdge, type BoardNode,
 } from "./graph";
+import { productApi } from "../product/api";
 import { ExecutionHistory } from "./history";
 import { NodeInspector, WorkflowInspector, type RuntimeSettings } from "./inspector";
 
@@ -301,6 +302,7 @@ export function WorkflowEditor({
                   key={selectedNode.id}
                   node={selectedNode}
                   nodes={nodes}
+                  edges={edges}
                   workspaceId={workspaceId}
                   canListCredentials={canListCredentials}
                   onDuplicate={() => { if (selectedNode.data.kind !== "trigger") addNode(selectedNode.data.kind, undefined, selectedNode); }}
@@ -363,6 +365,16 @@ export function WorkflowEditor({
       {runDialog && (
         <RunDialog
           busy={busy}
+          workspaceId={workspaceId}
+          fileInputs={workflow ? [...new Set(workflow.definition.nodes.flatMap((node) => {
+            const params = node.config.params;
+            if (!params || Array.isArray(params) || typeof params !== "object") return [];
+            return ["file_id", "logo_file_id"].flatMap((key) => {
+              const value = params[key];
+              const match = typeof value === "string" ? /^\{\{input\.([a-zA-Z0-9_-]+)\}\}$/.exec(value) : null;
+              return match ? [match[1]] : [];
+            });
+          }))] : []}
           value={manualInput}
           error={error}
           onChange={setManualInput}
@@ -374,21 +386,33 @@ export function WorkflowEditor({
   );
 }
 
-function RunDialog({ busy, value, error, onChange, onClose, onRun }: {
+function RunDialog({ busy, workspaceId, fileInputs, value, error, onChange, onClose, onRun }: {
   busy: boolean;
+  workspaceId: string;
+  fileInputs: string[];
   value: string;
   error: string;
   onChange: (value: string) => void;
   onClose: () => void;
   onRun: (event: FormEvent) => void;
 }) {
+  const files = useQuery({ queryKey: ["files", workspaceId], queryFn: productApi(workspaceId).files, enabled: !!fileInputs.length });
+  let input: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) input = parsed as Record<string, unknown>;
+  } catch { /* The advanced input field can repair incomplete JSON. */ }
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return (
     <dialog ref={dialog} className="run-dialog" aria-labelledby="run-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <form onSubmit={onRun}>
         <div className="dialog-header"><h2 id="run-title">Run workflow</h2><button type="button" className="icon-button" aria-label="Close run dialog" disabled={busy} onClick={onClose}><X size={20} /></button></div>
-        <label className="field">JSON input<textarea rows={8} value={value} disabled={busy} onChange={(event) => onChange(event.target.value)} spellCheck={false} /></label>
+        {fileInputs.length > 0 && <>
+          {fileInputs.map((key) => <label className="field" key={key}>{key === "file_id" ? "Input file" : key.replaceAll("_", " ")}<select required value={typeof input[key] === "string" ? input[key] : ""} disabled={busy} onChange={(event) => onChange(JSON.stringify({ ...input, [key]: event.target.value }, null, 2))}><option value="">Choose a workspace file</option>{files.data?.map((file) => <option key={file.id} value={file.id}>{file.filename}</option>)}</select></label>)}
+          {files.error && <p className="notice failure" role="alert">{files.error.message}</p>}
+        </>}
+        <details open={!fileInputs.length || undefined}><summary>Advanced workflow input</summary><label className="field">JSON input<textarea rows={8} value={value} disabled={busy} onChange={(event) => onChange(event.target.value)} spellCheck={false} /></label></details>
         {error && <p className="notice failure" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button>
