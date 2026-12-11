@@ -106,3 +106,16 @@ def test_structured_render_includes_table_and_repeated_page_elements(storage):
     assert "Excluded" not in text
     assert text.count("Workspace report") == len(pages)
     assert text.count("Device") == len(pages)
+
+
+def test_text_tables_flag_non_table_lines(storage):
+    context, _ = storage
+    encoded = document("Header line", "Alpha|4|Queued", "Beta|5|Ready")
+    # The source has one line per page. Only the selected rows match.
+    result = CONNECTORS["pdf.text_tables"].invoke(
+        {"content": encoded, "columns": 3, "separator": "pipe"}, context
+    )
+    assert result["tables"][0]["skipped_lines"] == 1
+    assert result["tables"][1]["rows"] == [["Alpha", "4", "Queued"]]
+    assert result["tables"][2]["rows"] == [["Beta", "5", "Ready"]]
+    assert any("no rows" in message for message in result["warnings"])

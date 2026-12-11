@@ -1,5 +1,6 @@
 """Configurable PDF composition, literal field extraction and structured rendering."""
 
+import re
 from io import BytesIO
 from time import monotonic
 from typing import Annotated, Literal
@@ -24,7 +25,8 @@ from reportlab.platypus import (
 from reportlab.platypus.doctemplate import LayoutError
 
 from backend.engine.executor import NodeError
-from backend.integrations.pdf import pdf_reader, unicode_font
+from backend.engine.json_data import json_size
+from backend.integrations.pdf import ReadDocument, pdf_reader, unicode_font
 from backend.integrations.sdk import Connector, ConnectorContext
 from backend.integrations.tabular import (
     Cell,
@@ -56,9 +58,17 @@ class LimitedPDF(BytesIO):
 
 def compose(data: PdfCompose, context: ConnectorContext) -> FileOutput:
     writer = PdfWriter()
+    total_source = 0
     try:
         for document in data.documents:
             with pdf_reader(document, context) as reader:
+                position = reader.stream.tell()
+                total_source += reader.stream.seek(0, 2)
+                reader.stream.seek(position)
+                if total_source > 16 * 1024**2:
+                    raise NodeError(
+                        "PDF composition accepts at most 16 MiB of source files"
+                    )
                 selected = document.pages or list(range(1, len(reader.pages) + 1))
                 if any(index > len(reader.pages) for index in selected):
                     raise NodeError("A selected PDF page does not exist")
@@ -86,6 +96,86 @@ def compose(data: PdfCompose, context: ConnectorContext) -> FileOutput:
             )
     except (PdfReadError, KeyError, ValueError, RecursionError, OSError):
         raise NodeError("A source document is not a supported PDF") from None
+
+
+class TextTableInput(ReadDocument):
+    columns: int = Field(ge=2, le=30)
+    separator: Literal["spacing", "pipe", "tab"] = "spacing"
+
+
+class TextTablePage(StrictModel):
+    page: int
+    rows: list[list[str]]
+    skipped_lines: int
+
+
+class TextTables(StrictModel):
+    tables: list[TextTablePage]
+    warnings: list[str]
+
+
+def text_tables(data: TextTableInput, context: ConnectorContext) -> TextTables:
+    tables: list[TextTablePage] = []
+    warnings: list[str] = []
+    records = 0
+    remaining = 192 * 1024
+    try:
+        with pdf_reader(data, context) as reader:
+            selected = data.pages or list(range(1, len(reader.pages) + 1))
+            if len(set(selected)) != len(selected) or any(
+                page > len(reader.pages) for page in selected
+            ):
+                raise NodeError("Requested PDF pages must be unique and exist")
+            for number in selected:
+                if monotonic() >= context.deadline:
+                    raise NodeError("Execution time limit exceeded")
+                page = reader.pages[number - 1]
+                text = (
+                    page.extract_text(
+                        extraction_mode="layout", layout_mode_space_vertically=False
+                    )
+                    if data.separator == "spacing"
+                    else page.extract_text()
+                )
+                if len(text) > 128 * 1024:
+                    raise NodeError("PDF page text exceeds the processing limit")
+                rows = []
+                skipped = 0
+                for line in text.splitlines():
+                    if not line.strip():
+                        continue
+                    values = (
+                        re.split(r" {2,}", line.strip())
+                        if data.separator == "spacing"
+                        else line.split("|" if data.separator == "pipe" else "\t")
+                    )
+                    if len(values) != data.columns:
+                        skipped += 1
+                        continue
+                    values = [value.strip() for value in values]
+                    remaining -= json_size(values) + 1
+                    records += 1
+                    if records > 999 or remaining < 0:
+                        raise NodeError(
+                            "PDF table output exceeds its limit. Select fewer pages."
+                        )
+                    rows.append(values)
+                if skipped:
+                    warnings.append(
+                        f"Page {number}: skipped {skipped} lines with a different number of columns."
+                    )
+                if not rows:
+                    warnings.append(
+                        f"Page {number}: no rows matched the configured layout."
+                    )
+                tables.append(
+                    TextTablePage(page=number, rows=rows, skipped_lines=skipped)
+                )
+    except (PdfReadError, ValueError, KeyError, RecursionError, OSError):
+        raise NodeError("File is not a supported PDF") from None
+    if data.require_text and not records:
+        raise NodeError("No rows matched the configured table layout")
+    return TextTables(tables=tables, warnings=warnings)
 
 
 class FieldRule(StrictModel):
@@ -163,10 +253,19 @@ class TableSection(StrictModel):
     show: bool = True
 
 
+class RepeatedText(StrictModel):
+    kind: Literal["repeat"]
+    heading: str | None = Field(default=None, max_length=160)
+    items: list[Annotated[str, Field(max_length=2500)]] = Field(max_length=100)
+    show: bool = True
+
+
 class StructuredPDF(StrictModel):
     title: str = Field(min_length=1, max_length=160)
     sections: list[
-        Annotated[TextSection | TableSection, Field(discriminator="kind")]
+        Annotated[
+            TextSection | TableSection | RepeatedText, Field(discriminator="kind")
+        ]
     ] = Field(min_length=1, max_length=40)
     filename: str = Field(min_length=1, max_length=120)
     page_size: Literal["A4", "Letter"] = "A4"
@@ -218,6 +317,11 @@ def render(data: StructuredPDF, context: ConnectorContext) -> FileOutput:
             if section.heading:
                 story.append(para(section.heading, heading))
             story.append(para(section.text))
+        elif isinstance(section, RepeatedText):
+            if section.heading:
+                story.append(para(section.heading, heading))
+            for item in section.items:
+                story.extend([para(item), Spacer(1, 5)])
         else:
             if any(len(row) != len(section.headers) for row in section.rows):
                 raise NodeError("PDF table rows must match the configured headings")
@@ -341,6 +445,7 @@ def load_logo(identifier: UUID, context: ConnectorContext) -> ImageReader:
 
 PDF_TOOLS = {
     "pdf.compose": Connector(PdfCompose, FileOutput, compose),
+    "pdf.text_tables": Connector(TextTableInput, TextTables, text_tables),
     "pdf.fields": Connector(FieldInput, FieldOutput, extract_fields),
     "pdf.render": Connector(StructuredPDF, FileOutput, render),
 }

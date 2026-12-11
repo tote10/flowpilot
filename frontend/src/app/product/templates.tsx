@@ -225,6 +225,8 @@ function DocumentTools({ workspace }: { workspace: Workspace }) {
   const [mode, setMode] = useState("extract");
   const [documents, setDocuments] = useState([{ file: "", pages: "" }]);
   const [rules, setRules] = useState<DocumentField[]>([]);
+  const [columns, setColumns] = useState(2);
+  const [separator, setSeparator] = useState("spacing");
   const [filename, setFilename] = useState("combined.pdf");
   const [error, setError] = useState("");
   const options = files.data?.filter((file) => fileType(file.filename) === "pdf");
@@ -236,9 +238,9 @@ function DocumentTools({ workspace }: { workspace: Workspace }) {
     const pages = sources.map((item) => item.pages.trim() ? item.pages.split(",").map((number) => Number(number.trim())) : null);
     if (pages.some((items) => items?.some((page) => !Number.isInteger(page) || page < 1 || page > 100))) { setError("Enter comma-separated page numbers from 1 to 100."); return; }
     const nodes: TemplateDetail["workflow"]["definition"]["nodes"] = [{ id: "start", type: "trigger", label: "Document inputs", position: { x: 30, y: 100 }, config: {} }];
-    nodes.push({ id: "document", type: "integration", label: mode === "compose" ? "Compose PDF pages" : "Extract selectable text", position: { x: 275, y: 100 }, config: mode === "compose"
+    nodes.push({ id: "document", type: "integration", label: mode === "compose" ? "Compose PDF pages" : mode === "table" ? "Read text-aligned tables" : "Extract selectable text", position: { x: 275, y: 100 }, config: mode === "compose"
       ? { connector: "pdf.compose", params: { documents: "{{input.documents}}", filename } }
-      : { connector: "pdf.extract", params: { file_id: "{{input.file_id}}", pages: "{{input.pages}}", require_text: true } } });
+      : { connector: mode === "table" ? "pdf.text_tables" : "pdf.extract", params: { file_id: "{{input.file_id}}", pages: "{{input.pages}}", require_text: mode !== "table", ...(mode === "table" ? { columns, separator } : {}) } } });
     const edges: TemplateDetail["workflow"]["definition"]["edges"] = [{ source: "start", target: "document", branch: null }];
     if (mode === "extract" && rules.length) {
       nodes.push({ id: "fields", type: "integration", label: "Extract configured fields", position: { x: 520, y: 100 }, config: { connector: "pdf.fields", params: { pages: "{{document.pages}}", fields: rules.map((rule) => ({ ...rule, before: rule.before || null })) } } });
@@ -248,13 +250,17 @@ function DocumentTools({ workspace }: { workspace: Workspace }) {
   }
   return <><Heading title="Document tools" description="Extract selectable text and custom fields, or split and combine PDF pages." />
     <form className="product-panel setup-form standalone-form" onSubmit={submit}>
-      <label className="field">Operation<select value={mode} onChange={(event) => { setMode(event.target.value); setError(""); }}><option value="extract">Extract text and fields</option><option value="compose">Split or merge PDF pages</option></select></label>
+      <label className="field">Operation<select value={mode} onChange={(event) => { setMode(event.target.value); setError(""); }}><option value="extract">Extract text and fields</option><option value="compose">Split or merge PDF pages</option><option value="table">Read text-aligned tables</option></select></label>
       {sources.map((item, index) => <fieldset key={index}><legend>Source {index + 1}</legend><label className="field">PDF file<select required value={item.file} onChange={(event) => setDocuments(documents.map((current, i) => i === index ? { ...current, file: event.target.value } : current))}><option value="">Choose a PDF</option>{options?.map((file) => <option key={file.id} value={file.id}>{file.filename}</option>)}</select></label>
         <label className="field">Pages in output order<input value={item.pages} maxLength={400} placeholder="All pages" onChange={(event) => setDocuments(documents.map((current, i) => i === index ? { ...current, pages: event.target.value } : current))} /></label>
         {index > 0 && <button type="button" className="button secondary" onClick={() => setDocuments(documents.filter((_, i) => i !== index))}>Remove source {index + 1}</button>}
       </fieldset>)}
       {workspace.role !== "viewer" && <UploadArea workspace={workspace.id} accept=".pdf" onUpload={(file) => setDocuments((previous) => previous.map((item, index) => index === (mode === "compose" ? previous.length - 1 : 0) ? { ...item, file: file.id } : item))} />}
-      {mode === "compose" ? <><button type="button" className="button secondary" disabled={documents.length >= 8} onClick={() => setDocuments([...documents, { file: "", pages: "" }])}>Add source</button><label className="field">Output filename<input required pattern=".+[.]pdf" value={filename} onChange={(event) => setFilename(event.target.value)} /></label></> : <>
+      {mode === "compose" ? <><button type="button" className="button secondary" disabled={documents.length >= 8} onClick={() => setDocuments([...documents, { file: "", pages: "" }])}>Add source</button><label className="field">Output filename<input required pattern=".+[.]pdf" value={filename} onChange={(event) => setFilename(event.target.value)} /></label></> : mode === "table" ? <>
+        <label className="field">Expected columns<input type="number" required min={2} max={30} value={columns} onChange={(event) => setColumns(Number(event.target.value))} /></label>
+        <label className="field">Column separator<select value={separator} onChange={(event) => setSeparator(event.target.value)}><option value="spacing">Visual spacing</option><option value="pipe">Vertical bar</option><option value="tab">Tab</option></select></label>
+        <p className="hint">Use a PDF with selectable, aligned text. Rows with a different column count show a warning. Review the result before using it.</p>
+      </> : <>
         <p className="hint">Field rules capture text after a literal marker on one line, optionally stopping at a second marker. Use OCR for scanned pages.</p>
         {rules.map((rule, index) => <fieldset key={index}><legend>Field {index + 1}</legend>{(["name", "after", "before"] as const).map((key) => <label className="field" key={key}>{key === "before" ? "Stop at (optional)" : key === "after" ? "Start after" : "Output name"}<input required={key !== "before"} maxLength={key === "name" ? 100 : 160} value={rule[key]} onChange={(event) => setRules(rules.map((item, i) => i === index ? { ...item, [key]: event.target.value } : item))} /></label>)}
           <label className="check-field"><input type="checkbox" checked={rule.required} onChange={(event) => setRules(rules.map((item, i) => i === index ? { ...item, required: event.target.checked } : item))} /> Require exactly one distinct value</label>
