@@ -18,6 +18,7 @@ const WorkflowList = dynamic(() => import("../product/workflows").then((module) 
 const EditorPage = dynamic(() => import("../product/editor-page").then((module) => module.EditorPage), { loading });
 const Schedules = dynamic(() => import("../product/workflows").then((module) => module.Schedules), { loading });
 const FilesPage = dynamic(() => import("../product/files").then((module) => module.FilesPage), { loading });
+const Studio = dynamic(() => import("../product/studio").then((module) => module.Studio), { loading });
 const Templates = dynamic(() => import("../product/templates").then((module) => module.Templates), { loading });
 const ExecutionList = dynamic(() => import("../product/executions").then((module) => module.ExecutionList), { loading });
 const ExecutionPage = dynamic(() => import("../product/executions").then((module) => module.ExecutionPage), { loading });
@@ -210,6 +211,7 @@ function WorkspaceRoute({ workspace, section, id, onDirty, account, reset }: { w
     case "workflows": return id ? <EditorPage workspace={workspace} id={id} onDirty={onDirty} /> : <WorkflowList workspace={workspace} />;
     case "templates": return <Templates workspace={workspace} id={id} />;
     case "files": return <FilesPage workspace={workspace} />;
+    case "data-studio": return <Studio workspace={workspace} />;
     case "executions": return id ? <ExecutionPage workspace={workspace} id={id} /> : <ExecutionList workspace={workspace} />;
     case "schedules": return <Schedules workspace={workspace} id={id} />;
     case "integrations": return <Integrations workspace={workspace} />;

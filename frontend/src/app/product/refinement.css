@@ -137,3 +137,8 @@
 .file-name svg { flex: none; color: var(--accent-text); }
 .workspace-dialog[open] .member-invite { grid-template-columns: 1fr; align-items: start; }
 .workspace-dialog .member-invite > button { justify-self: start; }
+.studio-step, .studio-condition, .studio-condition-row { min-width: 0; }
+.setup-form .studio-step { padding: 10px; border: 1px solid var(--line); border-radius: 5px; }
+.studio-condition-row { display: grid; gap: 5px; padding-left: 10px; border-left: 2px solid var(--line); }
+.studio-condition-row > button { justify-self: start; }
+.studio-step .inline-actions { align-items: end; }

@@ -131,3 +131,46 @@ def test_left_join_preserves_duplicates_and_does_not_match_nulls(context):
         [None, "B", None],
         ["1", "C", None],
     ]
+
+
+def test_studio_preview_uses_workspace_scope_and_real_pipeline(security_client):
+    from conftest import WORKSPACE_HEADER, bootstrap
+
+    client, _ = security_client
+    bootstrap(client)
+    contents = b64encode(b"priority,units\nnow,2\nlater,5\n").decode()
+    uploaded = client.post(
+        "/api/v1/files",
+        headers=WORKSPACE_HEADER,
+        json={"filename": "sample.csv", "content": contents},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    route = f"/api/v1/files/{uploaded.json()['id']}/preview"
+    query = {
+        "operations": [
+            {
+                "operation": "filter",
+                "condition": {
+                    "conditions": [
+                        {
+                            "column": "units",
+                            "type": "number",
+                            "comparison": "gt",
+                            "value": 2,
+                        }
+                    ]
+                },
+            }
+        ]
+    }
+    result = client.post(route, headers=WORKSPACE_HEADER, json=query)
+    assert result.status_code == 200, result.text
+    assert result.json()["output_rows"] == [["later", "5"]]
+    assert result.json()["input_count"] == 2
+    other = client.post("/api/v1/workspaces", json={"name": "Other workspace"}).json()[
+        "id"
+    ]
+    assert (
+        client.post(route, headers={"X-Workspace-Id": other}, json=query).status_code
+        == 404
+    )

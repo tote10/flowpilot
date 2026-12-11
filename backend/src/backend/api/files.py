@@ -1,7 +1,9 @@
 from asyncio import timeout
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import PurePath
 from tempfile import SpooledTemporaryFile
+from time import monotonic
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
@@ -19,12 +21,26 @@ from backend.api.access import (
     WorkspaceHeader,
     audit,
     authenticate,
+    throttle,
     workspace_access,
 )
 from backend.engine.executor import NodeError
-from backend.integrations.tabular import MAX_BASE64, decode
+from backend.integrations.data_pipeline import Operation, PipelineInput, pipeline
+from backend.integrations.sdk import ConnectorContext
+from backend.integrations.tabular import (
+    MAX_BASE64,
+    Cell,
+    ReadRows,
+    ReadWorkbook,
+    csv_read,
+    decode,
+    excel_read,
+    excel_sheets,
+    json_read,
+)
 from backend.models.files import WorkspaceFile, WorkspaceFileChunk
 from backend.schemas.workflows import StrictModel
+from backend.services.connectors import open_workspace_file
 from backend.services.files import (
     FILE_CHUNK_BYTES,
     FILE_LIMIT,
@@ -248,3 +264,68 @@ def delete_file(file_id: UUID, db: Database, access: Write) -> Response:
     audit(db, "file.deleted", access.principal, access.workspace_id, file_id)
     db.commit()
     return Response(status_code=204)
+
+
+class PreviewConfig(StrictModel):
+    sheet: str | None = Field(default=None, max_length=31)
+    limit: int = Field(default=100, ge=1, le=999)
+    operations: list[Operation] = Field(default_factory=list, max_length=24)
+
+
+@router.post("/{file_id}/preview")
+def preview_table(
+    file_id: UUID, config: PreviewConfig, request: Request, db: Database, access: Read
+) -> dict:
+    throttle(request, "table-preview", str(access.principal.user_id), 30, 60)
+    item = find_file(db, access.workspace_id, file_id)
+    if item is None:
+        raise HTTPException(404, "File is missing or expired")
+    suffix = PurePath(item.filename).suffix.lower()
+    context = ConnectorContext(
+        deadline=monotonic() + 8,
+        open_file=lambda identifier: open_workspace_file(
+            db, access.workspace_id, identifier
+        ),
+    )
+    source = ReadRows(file_id=file_id, limit=config.limit, header=True)
+    try:
+        sheets: list[str] = []
+        if suffix == ".xlsx":
+            sheets = excel_sheets(source, context).sheets
+            table = excel_read(
+                ReadWorkbook(**source.model_dump(), sheet=config.sheet), context
+            )
+        elif suffix == ".csv":
+            table = csv_read(source, context)
+        elif suffix == ".json":
+            table = json_read(source, context)
+        else:
+            raise NodeError("Choose a CSV, XLSX or JSON file")
+        if not table.rows:
+            raise NodeError("The file has no records or column headings to inspect")
+        result = pipeline(
+            PipelineInput(rows=table.rows, operations=config.operations), context
+        )
+    except (NodeError, ValueError) as failure:
+        raise HTTPException(422, str(failure)) from None
+
+    def sample(rows: list[list[Cell]]) -> list[list[Cell]]:
+        return [
+            [
+                f"{value[:240]}…"
+                if isinstance(value, str) and len(value) > 240
+                else value
+                for value in row
+            ]
+            for row in rows[1:11]
+        ]
+
+    return {
+        "sheets": sheets,
+        "input_columns": table.rows[0],
+        "columns": result.columns,
+        "input_rows": sample(table.rows),
+        "output_rows": sample(result.rows),
+        "input_count": result.input_count,
+        "output_count": result.output_count,
+    }

@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from tempfile import SpooledTemporaryFile
 from typing import BinaryIO
 from uuid import UUID
@@ -41,6 +41,21 @@ def get_credential(
     return credential
 
 
+@contextmanager
+def open_workspace_file(
+    db: Session, workspace_id: UUID, file_id: UUID
+) -> Iterator[BinaryIO]:
+    item = find_file(db, workspace_id, file_id, lock="read")
+    if item is None:
+        raise NodeError("Workspace file is missing or expired")
+    with SpooledTemporaryFile(max_size=FILE_CHUNK_BYTES) as stream:
+        for chunk in file_chunks(db, item):
+            stream.write(chunk)
+        db.commit()
+        stream.seek(0)
+        yield stream
+
+
 def run_connector(
     config: IntegrationConfig,
     params: dict[str, JsonValue],
@@ -76,17 +91,8 @@ def run_connector(
             raise NodeError("Credential could not be opened") from None
     db.commit()
 
-    @contextmanager
-    def open_file(file_id: UUID) -> Iterator[BinaryIO]:
-        item = find_file(db, workspace_id, file_id, lock="read")
-        if item is None:
-            raise NodeError("Workspace file is missing or expired")
-        with SpooledTemporaryFile(max_size=FILE_CHUNK_BYTES) as stream:
-            for chunk in file_chunks(db, item):
-                stream.write(chunk)
-            db.commit()
-            stream.seek(0)
-            yield stream
+    def open_file(file_id: UUID) -> AbstractContextManager[BinaryIO]:
+        return open_workspace_file(db, workspace_id, file_id)
 
     def read_file(file_id: UUID) -> bytes:
         with open_file(file_id) as stream:

@@ -280,7 +280,10 @@ def apply_operation(
 
         return [*header, *operation.names], [split(row) for row in rows]
 
+    remaining_growth = 262144
+
     def edit(value: Cell) -> Cell:
+        nonlocal remaining_growth
         if operation.operation == "fill":
             return operation.value if blank(value) else value
         if operation.operation == "convert":
@@ -294,7 +297,8 @@ def apply_operation(
             ):
                 count = value.count(operation.value)
                 growth = len(operation.replacement) - len(operation.value)
-                if len(value) + count * growth > 262144:
+                remaining_growth -= count * max(0, growth)
+                if remaining_growth < 0 or len(value) + count * growth > 262144:
                     raise NodeError("Text replacement would exceed the cell size limit")
                 return value.replace(operation.value, operation.replacement)
             return (
