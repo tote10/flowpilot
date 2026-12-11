@@ -2,6 +2,7 @@ import base64
 import binascii
 import csv
 import io
+import json
 import math
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -215,9 +216,7 @@ def excel_read(data: ReadWorkbook, context: ConnectorContext) -> Table:
         raise NodeError("File is not a supported XLSX workbook") from None
 
 
-def read_excel_stream(
-    stream: BinaryIO, data: ReadWorkbook, context: ConnectorContext
-) -> Table:
+def open_workbook(stream: BinaryIO, context: ConnectorContext) -> Workbook:
     with ZipFile(stream) as archive:
         contents = archive.infolist()
         if (
@@ -238,7 +237,13 @@ def read_excel_stream(
                                 "Workbook XML document declarations are not allowed"
                             )
                         tail = section[-10:]
-    workbook = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
+    return load_workbook(stream, read_only=True, data_only=True, keep_links=False)
+
+
+def read_excel_stream(
+    stream: BinaryIO, data: ReadWorkbook, context: ConnectorContext
+) -> Table:
+    workbook = open_workbook(stream, context)
     try:
         if data.sheet is not None and data.sheet not in workbook.sheetnames:
             raise NodeError("Requested workbook sheet does not exist")
@@ -289,9 +294,100 @@ def excel_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
     )
 
 
+class Sheets(StrictModel):
+    sheets: list[str]
+
+
+def excel_sheets(data: ReadTable, context: ConnectorContext) -> Sheets:
+    try:
+        with open_bytes(data, context) as stream:
+            workbook = open_workbook(stream, context)
+            try:
+                return Sheets(sheets=workbook.sheetnames)
+            finally:
+                workbook.close()
+    except (
+        BadZipFile,
+        InvalidFileException,
+        KeyError,
+        IndexError,
+        ValueError,
+        ParseError,
+    ):
+        raise NodeError("File is not a supported XLSX workbook") from None
+
+
+def json_read(data: ReadRows, context: ConnectorContext) -> Table:
+    try:
+        with open_bytes(data, context) as stream:
+            raw = stream.read(240 * 1024 + 1)
+        if len(raw) > 240 * 1024:
+            raise NodeError("JSON inputs must be at most 240 KiB")
+        records = json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(records, list) or len(records) > MAX_ROWS:
+            raise ValueError
+        columns: dict[str, None] = {}
+        for index, record in enumerate(records):
+            if not isinstance(record, dict):
+                raise TypeError
+            validate_row(list(record), index, context)
+            if any(
+                value is not None and type(value) not in {str, int, float, bool}
+                for value in record.values()
+            ):
+                raise ValueError
+            columns.update(dict.fromkeys(record))
+            if len(columns) > MAX_COLUMNS:
+                raise ValueError
+        window = records[
+            data.offset : None if data.limit is None else data.offset + data.limit
+        ]
+        rows = [[record.get(name) for name in columns] for record in window]
+        result = Table(rows=[list(columns), *rows] if columns else [])
+        if json_size(result.rows) > 224 * 1024:
+            raise ValueError
+        return result
+    except (ValueError, TypeError, RecursionError):
+        raise NodeError(
+            "Use a UTF-8 JSON array of flat records within the row, column and value limits"
+        ) from None
+
+
+def json_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
+    if data.headers is None:
+        if not data.rows:
+            raise NodeError("JSON export requires text column names")
+        columns, *rows = data.rows
+    else:
+        columns, rows = data.headers, data.rows
+    if (
+        not columns
+        or any(not isinstance(name, str) or not name.strip() for name in columns)
+        or len(set(columns)) != len(columns)
+    ):
+        raise NodeError("JSON export requires unique, nonempty text column names")
+    try:
+        records = []
+        for index, row in enumerate(rows):
+            validate_row(row, index, context)
+            records.append(dict(zip(columns, row, strict=True)))
+        json_size(records)
+        encoded = json.dumps(
+            records, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode()
+    except ValueError:
+        raise NodeError(
+            "JSON export rows must match the headers and stay within the output limit"
+        ) from None
+    return write_artifact(encoded, "application/json", ".json", data.filename, context)
+
+
 TABULAR = {
     "csv.read": Connector(ReadRows, Table, csv_read),
     "csv.write": Connector(WriteTable, FileOutput, csv_write),
+    "excel.sheets": Connector(ReadTable, Sheets, excel_sheets),
+    "json.read": Connector(ReadRows, Table, json_read),
+    "json.write": Connector(WriteTable, FileOutput, json_write),
     "excel.read": Connector(ReadWorkbook, Table, excel_read),
     "excel.write": Connector(WriteTable, FileOutput, excel_write),
 }

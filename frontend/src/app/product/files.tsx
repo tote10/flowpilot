@@ -9,7 +9,7 @@ import { ButtonLink, Download, Failure, Heading, Load, Pages, State, dateTime, f
 
 export const fileType = (name: string) => name.split(".").at(-1)?.toLowerCase() ?? "";
 
-export function UploadArea({ workspace, accept = ".csv,.xlsx,.pdf,.eml", onUpload }: { workspace: string; accept?: string; onUpload?: (file: WorkspaceFile) => void }) {
+export function UploadArea({ workspace, accept = ".csv,.xlsx,.json,.pdf,.eml", onUpload }: { workspace: string; accept?: string; onUpload?: (file: WorkspaceFile) => void }) {
   const api = productApi(workspace);
   const client = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -78,7 +78,7 @@ export function FilesPage({ workspace }: { workspace: Workspace }) {
     {workspace.role !== "viewer" && <UploadArea workspace={workspace.id} />}
     {files.data && limits.data && <div className="storage-summary"><strong>{formatBytes(used)} used</strong><meter aria-label="Workspace storage usage" max={limits.data.workspace_bytes} value={Math.min(used, limits.data.workspace_bytes)} /><span>{formatBytes(limits.data.workspace_bytes)} total · {files.data.length} / {limits.data.workspace_files} files · New files expire after {limits.data.retention_days} days</span></div>}
     <section className="product-panel"><div className="panel-title"><div><h2>Workspace files</h2><p>Uploaded files and generated artifacts</p></div></div>
-      <div className="table-tools"><label className="search-field"><Search size={17} /><input aria-label="Search files" placeholder="Search files…" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} /></label><select aria-label="File format" value={format} onChange={(event) => { setFormat(event.target.value); setOffset(0); }}><option value="">All formats</option>{["csv", "xlsx", "pdf", "eml"].map((type) => <option value={type} key={type}>{type.toUpperCase()}</option>)}</select></div>
+      <div className="table-tools"><label className="search-field"><Search size={17} /><input aria-label="Search files" placeholder="Search files…" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} /></label><select aria-label="File format" value={format} onChange={(event) => { setFormat(event.target.value); setOffset(0); }}><option value="">All formats</option>{["csv", "xlsx", "json", "pdf", "eml"].map((type) => <option value={type} key={type}>{type.toUpperCase()}</option>)}</select></div>
       <Failure error={files.error || remove.error || (workspace.role === "viewer" ? limits.error : null)} retry={files.isError ? () => void files.refetch() : undefined} />
       {files.isPending && <Load>Loading files…</Load>}
       {files.data && !filtered.length && <State icon={<File size={23} />} title={search || format ? "No matching files" : "No files yet"} description={search || format ? "Try another name or file format." : "Files you upload and workflow outputs appear here."} />}

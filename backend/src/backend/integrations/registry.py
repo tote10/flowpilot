@@ -1,5 +1,6 @@
 from typing import Any
 
+from backend.integrations.data_pipeline import DATA_PIPELINE
 from backend.integrations.invoice import INVOICES
 from backend.integrations.mail_files import MAIL_FILES
 from backend.integrations.messaging import MESSAGING
@@ -13,6 +14,7 @@ from backend.integrations.tabular import TABULAR
 CONNECTORS: dict[str, Connector[Any, Any]] = {
     **TABULAR,
     **TABLE_OPS,
+    **DATA_PIPELINE,
     **MESSAGING,
     **MAIL_FILES,
     **PDF,

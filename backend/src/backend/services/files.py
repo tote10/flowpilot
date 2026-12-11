@@ -18,6 +18,7 @@ FILE_CHUNK_BYTES = 256 * 1024
 FILE_RETENTION = timedelta(days=7)
 MEDIA_TYPES = {
     ".csv": "text/csv",
+    ".json": "application/json",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".pdf": "application/pdf",
     ".eml": "message/rfc822",
@@ -34,7 +35,7 @@ def validate_filename(filename: str) -> str:
             not character.isprintable() or character in "/\\" for character in filename
         )
     ):
-        raise NodeError("Use a filename ending in .csv, .xlsx, .pdf or .eml")
+        raise NodeError("Use a filename ending in .csv, .xlsx, .json, .pdf or .eml")
     return media_type
 
 
