@@ -1,0 +1,83 @@
+"use client";
+
+import { ArrowLeft, ArrowRight, CircleAlert, LoaderCircle } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+
+export function Heading({ title, description, actions }: { title: string; description: string; actions?: ReactNode }) {
+  return <header className="product-heading"><div><h1>{title}</h1><p>{description}</p></div>{actions && <div className="inline-actions">{actions}</div>}</header>;
+}
+
+export function ButtonLink({ href, children, kind = "secondary" }: { href: string; children: ReactNode; kind?: "primary" | "secondary" | "quiet" }) {
+  return <Link href={href} className={`button ${kind}`}>{children}</Link>;
+}
+
+export function State({ title, description, icon, children }: { title: string; description?: string; icon: ReactNode; children?: ReactNode }) {
+  return <div className="product-empty"><div className="tile-icon">{icon}</div><strong>{title}</strong>{description && <p>{description}</p>}{children}</div>;
+}
+
+export function Load({ children = "Loading…" }: { children?: ReactNode }) {
+  return <p className="load-state" role="status"><LoaderCircle size={18} />{children}</p>;
+}
+
+export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
+  if (!error) return null;
+  return <div className="notice failure product-error" role="alert"><CircleAlert size={17} /><span>{error instanceof Error ? error.message : String(error)}</span>{retry && <button className="button secondary" onClick={retry}>Try again</button>}</div>;
+}
+
+export function Status({ value }: { value: string }) {
+  return <span className={`product-status product-status-${value}`}><i aria-hidden="true" />{value.replaceAll("_", " ")}</span>;
+}
+
+export function Pages({ offset, limit, more, setOffset }: { offset: number; limit: number; more: boolean; setOffset: (value: number) => void }) {
+  if (!offset && !more) return null;
+  return <nav aria-label="Pagination" className="product-pagination">
+    <button className="button secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}><ArrowLeft size={15} /> Previous</button>
+    <span>Page {Math.floor(offset / limit) + 1}</span>
+    <button className="button secondary" disabled={!more} onClick={() => setOffset(offset + limit)}>Next <ArrowRight size={15} /></button>
+  </nav>;
+}
+
+export function formatBytes(value: number) {
+  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(value % (1024 ** 2) ? 1 : 0)} MiB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${value} B`;
+}
+
+export function dateTime(value: string | null) {
+  return value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+}
+
+export function elapsed(start: string | null, end: string | null) {
+  if (!start || !end) return "—";
+  const seconds = Math.max(0, (Date.parse(end) - Date.parse(start)) / 1000);
+  return seconds < 1 ? `${Math.round(seconds * 1000)} ms` : seconds < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
+}
+
+export function human(value: string) {
+  const cleaned = value.replace(/[._-]/g, " ");
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+export async function downloadFile(name: string, response: Promise<Blob>) {
+  const url = URL.createObjectURL(await response);
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = url;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
+}
+
+export function Download({ name, load, children }: { name: string; load: () => Promise<Blob>; children: ReactNode }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function start() {
+    setPending(true); setError(null);
+    try { await downloadFile(name, load()); }
+    catch (failure) { setError(failure); }
+    finally { setPending(false); }
+  }
+  return <div className="download-control"><button type="button" className="button secondary" disabled={pending} onClick={() => void start()}>{pending ? "Downloading…" : children}</button><Failure error={error} /></div>;
+}
