@@ -8,9 +8,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.api import (
     auth,
     connectors,
+    dashboard,
     events,
     files,
     operations,
+    templates,
     workflows,
     workspace_secrets,
     workspaces,
@@ -21,11 +23,13 @@ for resource in (
     auth,
     workspaces,
     workspace_secrets,
+    dashboard,
     workflows,
     connectors,
     events,
     files,
     operations,
+    templates,
 ):
     router.include_router(resource.router)
 logger = logging.getLogger(__name__)

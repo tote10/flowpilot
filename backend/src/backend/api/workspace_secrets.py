@@ -1,8 +1,10 @@
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from backend.api.access import Database, audit
 from backend.api.workspaces import Admin, lock_workspace, mutate
@@ -77,12 +79,27 @@ def revoke_key(key_id: UUID, access: Admin, db: Database) -> None:
 
 
 @router.get("/credentials", response_model=list[CredentialView])
-def list_credentials(access: Admin, db: Database) -> list[Credential]:
+def list_credentials(
+    access: Admin,
+    db: Database,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    kind: Annotated[str | None, Query(max_length=64)] = None,
+) -> list[Credential]:
+    query = (
+        select(Credential)
+        .options(
+            load_only(
+                Credential.id, Credential.name, Credential.kind, Credential.updated_at
+            )
+        )
+        .where(Credential.workspace_id == access.workspace_id)
+    )
+    if kind is not None:
+        query = query.where(Credential.kind == kind)
     return list(
         db.scalars(
-            select(Credential)
-            .where(Credential.workspace_id == access.workspace_id)
-            .order_by(Credential.name, Credential.id)
+            query.order_by(Credential.name, Credential.id).offset(offset).limit(limit)
         )
     )
 

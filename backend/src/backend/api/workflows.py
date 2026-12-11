@@ -222,9 +222,15 @@ def update_workflow(
     response_model_exclude_unset=True,
 )
 def save_draft(
-    workflow_id: UUID, data: WorkflowWrite, session: Database, access: Write
+    workflow_id: UUID,
+    data: WorkflowWrite,
+    session: Database,
+    access: Write,
+    expected_version: Annotated[int | None, Query(ge=1)] = None,
 ) -> Workflow:
     workflow = find_workflow(session, workflow_id, access.workspace_id, lock=True)
+    if expected_version is not None and workflow.draft_version != expected_version:
+        raise HTTPException(409, "The workflow draft changed. Reload before saving.")
     return save_workflow(
         session, workflow, data, access, "workflow.draft_saved", publish=False
     )
@@ -235,8 +241,17 @@ def save_draft(
     response_model=WorkflowRead,
     response_model_exclude_unset=True,
 )
-def publish_draft(workflow_id: UUID, session: Database, access: Write) -> Workflow:
+def publish_draft(
+    workflow_id: UUID,
+    session: Database,
+    access: Write,
+    expected_version: Annotated[int | None, Query(ge=1)] = None,
+) -> Workflow:
     workflow = find_workflow(session, workflow_id, access.workspace_id, lock=True)
+    if expected_version is not None and workflow.draft_version != expected_version:
+        raise HTTPException(
+            409, "The workflow draft changed. Reload before publishing."
+        )
     version = session.get(WorkflowVersion, (workflow.id, workflow.draft_version))
     assert version is not None
     if workflow.published_version != version.number:

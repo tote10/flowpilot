@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
+MAX_WORKFLOW_SECONDS = 180
+
 NodeId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 TriggerSource = Literal["manual", "webhook", "schedule", "replay"]
 ExecutionStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
@@ -128,7 +130,7 @@ class WorkflowWrite(StrictModel):
     schedule_seconds: int | None = Field(default=None, ge=60, le=2592000)
     cron: str | None = Field(default=None, min_length=1, max_length=120)
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
-    timeout_seconds: int = Field(default=60, ge=1, le=60)
+    timeout_seconds: int = Field(default=60, ge=1, le=MAX_WORKFLOW_SECONDS)
 
 
 class WorkflowRead(WorkflowWrite):
