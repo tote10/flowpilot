@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ChevronDown, ChevronRight, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserRoundPlus, Workflow as WorkflowIcon, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserRoundPlus, Workflow as WorkflowIcon, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -194,7 +194,14 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
       if (canLeave()) { setDialog(null); setDirty(false); router.push(destination); }
     }} /></label><nav className="command-list" aria-label="Search results">{commandLinks.map(({ href, name, icon: Icon }) => <Link key={href} href={href} onClick={() => setDialog(null)}><Icon size={17} />{name}<ChevronRight size={15} /></Link>)}
       {!commandLinks.length && <p>No pages match your search.</p>}</nav></WorkspaceDialog>}
-    {dialog === "help" && <WorkspaceDialog title="Help and documentation" onClose={() => setDialog(null)}><div className="help-links"><Link href="/templates"><BookOpen size={18} /> Start with a template and its sample files</Link><Link href="/integrations"><BookOpen size={18} /> Review connector requirements</Link><p>Ask your workspace administrator for provider access, invitations, or deployment configuration.</p><p>Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to open quick navigation.</p></div></WorkspaceDialog>}
+    {dialog === "help" && <WorkspaceDialog title="Help and documentation" onClose={() => setDialog(null)}><div className="help-guide">
+      <details open><summary>Start with a business task</summary><p>Open Templates, choose a task and use a sample file or upload your own. Select Run automation. The result page shows completed steps and any downloadable output.</p><Link className="button secondary" href="/templates" onClick={() => setDialog(null)}>Browse templates</Link></details>
+      <details><summary>Understand workflows and schedules</summary><p>A workflow connects a trigger to one or more steps. Save and publish changes to run the new version. Scheduled runs use the published version and its configured time zone.</p><Link className="button secondary" href="/workflows" onClick={() => setDialog(null)}>Open workflows</Link></details>
+      <details><summary>File formats, upload limits and retention</summary><p>Files accepts CSV, XLSX, PDF and EML. The upload panel shows the limit for this installation. The file list shows expiration dates. Very large tables may need to be processed in sections.</p><Link className="button secondary" href="/files" onClick={() => setDialog(null)}>View workspace files</Link></details>
+      <details><summary>Configure an integration</summary><p>Use the integration directory to check requirements. Workspace administrators can create credentials. External connections must be allowed by the installation, and scanned PDFs require the optional local OCR service.</p><Link className="button secondary" href="/integrations" onClick={() => setDialog(null)}>View integrations</Link></details>
+      <details><summary>Troubleshoot a failed run</summary><p>Open the execution and expand the failed step. Review its input file or connection, correct the problem, and start a new run. Replaying a run can repeat external actions.</p><Link className="button secondary" href="/executions" onClick={() => setDialog(null)}>Review executions</Link></details>
+      <p>Use <kbd>Ctrl K</kbd> or <kbd>⌘ K</kbd> to jump to a page.</p>
+    </div></WorkspaceDialog>}
   </div>;
 }
 
