@@ -4,9 +4,9 @@ from hashlib import sha256
 from io import BytesIO
 from textwrap import wrap
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PdfReadError
 from reportlab.lib.pagesizes import A4
@@ -49,9 +49,12 @@ class Scan(ReadTable):
         default_factory=lambda: [1], min_length=1, max_length=3
     )
 
-    languages: list[Literal["eng", "fra", "amh"]] = Field(
-        default_factory=lambda: ["eng"], min_length=1, max_length=3
-    )
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_english_option(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("languages") == ["eng"]:
+            return {key: value for key, value in data.items() if key != "languages"}
+        return data
 
 
 def ocr(data: Scan, context: ConnectorContext) -> Pages:
@@ -60,15 +63,12 @@ def ocr(data: Scan, context: ConnectorContext) -> Pages:
     if len(set(data.pages)) != len(data.pages):
         raise NodeError("Requested OCR pages must be unique")
     url = context.ocr_endpoint
-    if len(set(data.languages)) != len(data.languages):
-        raise NodeError("Requested OCR languages must be unique")
     if context.binary_http is not None:
         from urllib.parse import urlencode
 
         query = urlencode(
             {
                 "pages": ",".join(map(str, data.pages)),
-                "languages": "+".join(data.languages),
             }
         )
         with open_bytes(data, context) as stream:
@@ -83,8 +83,6 @@ def ocr(data: Scan, context: ConnectorContext) -> Pages:
         if not value.startswith(b"%PDF-"):
             raise NodeError("OCR input must be a PDF")
         payload = {"content": b64encode(value).decode("ascii"), "pages": data.pages}
-        if "languages" in data.model_fields_set:
-            payload["languages"] = data.languages
         response = context.http(HttpConfig(url=url, method="POST"), payload, url)
     body = response.get("body") if isinstance(response, dict) else None
     pages = body.get("pages") if isinstance(body, dict) else None

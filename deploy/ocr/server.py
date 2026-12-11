@@ -1,9 +1,8 @@
-"""Private, bounded multilingual OCR service for FlowPilot's pdf.ocr connector."""
+"""Private, bounded English OCR service for FlowPilot's pdf.ocr connector."""
 
 import base64
 import json
 import subprocess
-from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,18 +13,9 @@ MAX_PDF = 128 * 1024
 MAX_REQUEST = 4 * ((MAX_PDF + 2) // 3) + 256
 MAX_TEXT = 16000
 MAX_BINARY = 10 * 1024**2
-LANGUAGES = {"eng", "fra", "amh"}
 
 
-@lru_cache(maxsize=1)
-def installed_languages() -> set[str]:
-    output = subprocess.check_output(
-        ["tesseract", "--list-langs"], timeout=2, stderr=subprocess.DEVNULL, text=True
-    )
-    return set(output.splitlines()[1:])
-
-
-def recognize(source: Path, pages: list[int], languages: list[str]) -> list[str]:
+def recognize(source: Path, pages: list[int]) -> list[str]:
     deadline = monotonic() + 20
     result = []
 
@@ -66,7 +56,7 @@ def recognize(source: Path, pages: list[int], languages: list[str]) -> list[str]
                 str(image.with_suffix(".png")),
                 str(output),
                 "-l",
-                "+".join(languages),
+                "eng",
             ]
         )
         with output.with_suffix(".txt").open("rb") as result_file:
@@ -145,21 +135,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     or len(set(pages)) != len(pages)
                     or signature != b"%PDF-"
-                    or not isinstance(languages, list)
-                    or not 1 <= len(languages) <= 3
-                    or any(
-                        not isinstance(code, str) or code not in LANGUAGES
-                        for code in languages
-                    )
-                    or len(set(languages)) != len(languages)
+                    or languages != ["eng"]
                 ):
                     raise ValueError
-                if not set(languages) <= installed_languages():
-                    self.reply(
-                        422, {"error": "Requested OCR language data is not installed"}
-                    )
-                    return
-                text = recognize(source, pages, languages)
+                text = recognize(source, pages)
         except (
             TypeError,
             ValueError,

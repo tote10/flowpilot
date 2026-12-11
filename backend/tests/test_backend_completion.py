@@ -415,3 +415,16 @@ def test_frontend_collections_are_registered_before_resource_routes(security_cli
             assert len(data) == 13
         else:
             assert isinstance(data, list)
+
+
+def test_ocr_schema_defaults_to_english_and_preserves_saved_english():
+    from pydantic import ValidationError
+
+    from backend.integrations.pdf import Scan
+
+    source = {"content": "JVBERi0="}
+    assert Scan.model_validate(source).pages == [1]
+    assert Scan.model_validate({**source, "languages": ["eng"]}).pages == [1]
+    assert "languages" not in Scan.model_json_schema()["properties"]
+    with pytest.raises(ValidationError):
+        Scan.model_validate({**source, "languages": ["deu"]})

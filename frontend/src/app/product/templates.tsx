@@ -193,7 +193,6 @@ function ScanPdf({ workspace }: { workspace: Workspace }) {
   const api = productApi(workspace.id);
   const start = useStart(workspace);
   const [file, setFile] = useState("");
-  const [language, setLanguage] = useState("eng");
   const [page, setPage] = useState(1);
   const files = useQuery({ queryKey: ["files", workspace.id], queryFn: api.files });
   function submit(event: FormEvent) {
@@ -201,13 +200,12 @@ function ScanPdf({ workspace }: { workspace: Workspace }) {
     if (start.isPending || !file || workspace.role === "viewer") return;
     start.mutate({ workflow: { name: "Read scanned PDF text", schedule_seconds: null, definition: { nodes: [
       { id: "start", type: "trigger", label: "PDF input", position: { x: 30, y: 100 }, config: {} },
-      { id: "scan", type: "integration", label: "Recognize text", position: { x: 300, y: 100 }, config: { connector: "pdf.ocr", params: { file_id: "{{input.file_id}}", pages: "{{input.pages}}", languages: "{{input.languages}}" } } },
-    ], edges: [{ source: "start", target: "scan", branch: null }] } }, input: { file_id: file, pages: [page], languages: [language] } });
+      { id: "scan", type: "integration", label: "Recognize text", position: { x: 300, y: 100 }, config: { connector: "pdf.ocr", params: { file_id: "{{input.file_id}}", pages: "{{input.pages}}" } } },
+    ], edges: [{ source: "start", target: "scan", branch: null }] } }, input: { file_id: file, pages: [page] } });
   }
   return <><Heading title="Read scanned PDF text" description="Recognize text on one scanned PDF page. Your installation needs the optional local OCR service." /><form className="product-panel setup-form standalone-form" onSubmit={submit}>
     <label className="field">Choose a workspace file<select value={file} required onChange={(event) => setFile(event.target.value)}><option value="">Select a PDF</option>{files.data?.filter((item) => fileType(item.filename) === "pdf").map((item) => <option key={item.id} value={item.id}>{item.filename}</option>)}</select></label>
     {workspace.role !== "viewer" && <UploadArea workspace={workspace.id} accept=".pdf" onUpload={(item) => setFile(item.id)} />}
-    <label className="field">Recognition language<select value={language} onChange={(event) => setLanguage(event.target.value)}><option value="eng">English</option><option value="fra">French</option></select></label>
     <label className="field">Page number<input type="number" required min={1} max={20} value={page} onChange={(event) => setPage(Number(event.target.value))} /></label>
     <Failure error={files.error || start.error} />{workspace.role === "viewer" ? <p>Ask a workspace editor to run OCR.</p> : <div><button className="button primary" disabled={!file || start.isPending}><Play size={16} /> {start.isPending ? "Starting OCR…" : "Read page"}</button></div>}
   </form></>;

@@ -298,7 +298,7 @@ try {
     pass("Scanned invoice and direct OCR extraction");
   }
 
-  await navigate("/templates/generate-pdf"); await fill("Document title", "Customer report"); await fill("Document text", "Échéance à Montréal. Report ready."); await click("Create PDF"); await runStatus("succeeded");
+  await navigate("/templates/generate-pdf"); await fill("Document title", "Customer report"); await fill("Document text", "Report for Zoë and João. Total €25."); await click("Create PDF"); await runStatus("succeeded");
   await seen("document.pdf");
   pass("Guided PDF artifact generation");
   await navigate("/templates/clean-csv"); await seen("Set up this automation");
