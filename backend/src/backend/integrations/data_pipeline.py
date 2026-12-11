@@ -13,7 +13,16 @@ from pydantic import Field
 from backend.engine.executor import NodeError
 from backend.engine.json_data import json_size
 from backend.integrations.sdk import Connector, ConnectorContext
-from backend.integrations.table_ops import Column, Rows, convert
+from backend.integrations.table_ops import (
+    CleanTable,
+    Column,
+    GroupTable,
+    Measure,
+    Rows,
+    clean,
+    convert,
+    group,
+)
 from backend.integrations.tabular import MAX_COLUMNS, Cell, Table, validate_row
 from backend.schemas.workflows import StrictModel
 
@@ -77,6 +86,12 @@ class SortOperation(StrictModel):
     descending: bool = False
 
 
+class GroupOperation(StrictModel):
+    operation: Literal["group"]
+    group_by: list[Column] = Field(default_factory=list, max_length=10)
+    measures: list[Measure] = Field(min_length=1, max_length=20)
+
+
 Operation = Annotated[
     FilterOperation
     | ColumnOperation
@@ -84,13 +99,15 @@ Operation = Annotated[
     | EditOperation
     | DeriveOperation
     | SplitOperation
-    | SortOperation,
+    | SortOperation
+    | GroupOperation,
     Field(discriminator="operation"),
 ]
 
 
 class PipelineInput(StrictModel):
     rows: Rows
+    header: bool = True
     operations: list[Operation] = Field(default_factory=list, max_length=24)
 
 
@@ -208,8 +225,22 @@ def inferred(
 
 
 def apply_operation(
-    header: list[str], rows: list[list[Cell]], operation: Operation
+    header: list[str],
+    rows: list[list[Cell]],
+    operation: Operation,
+    context: ConnectorContext,
 ) -> tuple[list[str], list[list[Cell]]]:
+    if isinstance(operation, GroupOperation):
+        result = group(
+            GroupTable(
+                rows=[header, *rows],
+                group_by=operation.group_by,
+                measures=operation.measures,
+            ),
+            context,
+        )
+        names, *records = result.rows
+        return [str(name) for name in names], records
     if isinstance(operation, FilterOperation):
         check = predicate(operation.condition, header)
         return header, [row for row in rows if check(row)]
@@ -322,7 +353,19 @@ def apply_operation(
 
 
 def pipeline(data: PipelineInput, context: ConnectorContext) -> PipelineResult:
-    raw, *rows = data.rows
+    if data.header:
+        raw, *rows = data.rows
+    else:
+        raw = [f"Column {index + 1}" for index in range(len(data.rows[0]))]
+        rows = data.rows
+    input_count = len(rows)
+    try:
+        if json_size([raw, *rows]) > 240 * 1024:
+            raise ValueError
+    except ValueError:
+        raise NodeError(
+            "Data is too large or invalid. Read a smaller input window."
+        ) from None
     if (
         not raw
         or any(not isinstance(name, str) or not name.strip() for name in raw)
@@ -337,7 +380,7 @@ def pipeline(data: PipelineInput, context: ConnectorContext) -> PipelineResult:
     for index, operation in enumerate(data.operations, 1):
         validate_row(header, 0, context)
         try:
-            header, rows = apply_operation(header, rows, operation)
+            header, rows = apply_operation(header, rows, operation, context)
             if len(header) > MAX_COLUMNS or len(set(header)) != len(header):
                 raise NodeError(
                     "Output column names must be unique and within the column limit"
@@ -356,7 +399,7 @@ def pipeline(data: PipelineInput, context: ConnectorContext) -> PipelineResult:
             ) from None
     return PipelineResult(
         rows=[header, *rows],
-        input_count=len(data.rows) - 1,
+        input_count=input_count,
         output_count=len(rows),
         columns=[
             ColumnInfo(name=name, type=inferred([row[i] for row in rows]))
@@ -420,7 +463,38 @@ def join(data: JoinInput, context: ConnectorContext) -> Table:
     return Table(rows=result)
 
 
+class CombineOptions(StrictModel):
+    mode: Literal["append", "inner", "left"] = "append"
+    left_key: Column | None = None
+    right_key: Column | None = None
+
+
+class CombineInput(CombineOptions):
+    rows: Rows
+    right: Rows
+
+
+def combine_tables(data: CombineInput, context: ConnectorContext) -> Table:
+    if data.mode == "append":
+        return clean(
+            CleanTable(rows=data.rows, append=[data.right], trim=False), context
+        )
+    if not data.left_key or not data.right_key:
+        raise NodeError("Choose a key column from each dataset")
+    return join(
+        JoinInput(
+            rows=data.rows,
+            right=data.right,
+            left_key=data.left_key,
+            right_key=data.right_key,
+            mode=data.mode,
+        ),
+        context,
+    )
+
+
 DATA_PIPELINE = {
     "table.pipeline": Connector(PipelineInput, PipelineResult, pipeline),
     "table.join": Connector(JoinInput, Table, join),
+    "table.combine": Connector(CombineInput, Table, combine_tables),
 }

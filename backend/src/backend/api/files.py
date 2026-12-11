@@ -25,13 +25,21 @@ from backend.api.access import (
     workspace_access,
 )
 from backend.engine.executor import NodeError
-from backend.integrations.data_pipeline import Operation, PipelineInput, pipeline
+from backend.integrations.data_pipeline import (
+    CombineInput,
+    CombineOptions,
+    Operation,
+    PipelineInput,
+    combine_tables,
+    pipeline,
+)
 from backend.integrations.sdk import ConnectorContext
 from backend.integrations.tabular import (
     MAX_BASE64,
     Cell,
     ReadRows,
     ReadWorkbook,
+    Table,
     csv_read,
     decode,
     excel_read,
@@ -272,9 +280,34 @@ def delete_file(file_id: UUID, db: Database, access: Write) -> Response:
 
 
 class PreviewConfig(StrictModel):
+    header: bool = True
+    other_file_id: UUID | None = None
+    other_sheet: str | None = Field(default=None, max_length=31)
+    combine: CombineOptions | None = None
     sheet: str | None = Field(default=None, max_length=31)
     limit: int = Field(default=100, ge=1, le=999)
     operations: list[Operation] = Field(default_factory=list, max_length=24)
+
+
+def preview_source(
+    file: WorkspaceFile,
+    context: ConnectorContext,
+    limit: int,
+    header: bool,
+    sheet: str | None,
+) -> tuple[Table, list[str]]:
+    suffix = PurePath(file.filename).suffix.lower()
+    source = ReadRows(file_id=file.id, limit=limit, header=header or suffix == ".json")
+    if suffix == ".xlsx":
+        worksheets = excel_sheets(source, context)
+        return excel_read(
+            ReadWorkbook(**source.model_dump(), sheet=sheet), context
+        ), worksheets.sheets
+    if suffix == ".csv":
+        return csv_read(source, context), []
+    if suffix == ".json":
+        return json_read(source, context), []
+    raise NodeError("Choose a CSV, XLSX or JSON file")
 
 
 @router.post("/{file_id}/preview")
@@ -292,27 +325,45 @@ def preview_table(
             db, access.workspace_id, identifier
         ),
     )
-    source = ReadRows(file_id=file_id, limit=config.limit, header=True)
+    header = config.header or suffix == ".json"
     try:
-        sheets: list[str] = []
-        if suffix == ".xlsx":
-            sheets = excel_sheets(source, context).sheets
-            table = excel_read(
-                ReadWorkbook(**source.model_dump(), sheet=config.sheet), context
-            )
-        elif suffix == ".csv":
-            table = csv_read(source, context)
-        elif suffix == ".json":
-            table = json_read(source, context)
-        else:
-            raise NodeError("Choose a CSV, XLSX or JSON file")
+        table, sheets = preview_source(
+            item, context, config.limit, header, config.sheet
+        )
         if not table.rows:
             raise NodeError("The file has no records or column headings to inspect")
+        if config.other_file_id:
+            if not header or config.combine is None:
+                raise NodeError(
+                    "Combining files requires column headings and a matching mode"
+                )
+            other = find_file(db, access.workspace_id, config.other_file_id)
+            if other is None:
+                raise HTTPException(404, "Second file is missing or expired")
+            right, _ = preview_source(
+                other, context, config.limit, True, config.other_sheet
+            )
+            table = combine_tables(
+                CombineInput(
+                    rows=table.rows, right=right.rows, **config.combine.model_dump()
+                ),
+                context,
+            )
         result = pipeline(
-            PipelineInput(rows=table.rows, operations=config.operations), context
+            PipelineInput(rows=table.rows, operations=config.operations, header=header),
+            context,
         )
     except (NodeError, ValueError) as failure:
         raise HTTPException(422, str(failure)) from None
+
+    input_rows = (
+        table.rows
+        if header
+        else [
+            [f"Column {index + 1}" for index in range(len(table.rows[0]))],
+            *table.rows,
+        ]
+    )
 
     def sample(rows: list[list[Cell]]) -> list[list[Cell]]:
         return [
@@ -327,9 +378,9 @@ def preview_table(
 
     return {
         "sheets": sheets,
-        "input_columns": table.rows[0],
+        "input_columns": input_rows[0],
         "columns": result.columns,
-        "input_rows": sample(table.rows),
+        "input_rows": sample(input_rows),
         "output_rows": sample(result.rows),
         "input_count": result.input_count,
         "output_count": result.output_count,

@@ -174,3 +174,31 @@ def test_studio_preview_uses_workspace_scope_and_real_pipeline(security_client):
         client.post(route, headers={"X-Workspace-Id": other}, json=query).status_code
         == 404
     )
+
+
+def test_headerless_grouping_and_append_reuse(context):
+    data = CONNECTORS["table.pipeline"].invoke(
+        {
+            "rows": [["north", 2], ["north", 3], ["south", 9]],
+            "header": False,
+            "operations": [
+                {
+                    "operation": "group",
+                    "group_by": ["Column 1"],
+                    "measures": [
+                        {"name": "Sum", "operation": "sum", "column": "Column 2"}
+                    ],
+                }
+            ],
+        },
+        context,
+    )
+    assert data["rows"] == [["Column 1", "Sum"], ["north", 5], ["south", 9]]
+    assert data["input_count"] == 3
+    assert CONNECTORS["table.combine"].invoke(
+        {
+            "rows": [["zone"], [" north "]],
+            "right": [["zone"], ["south"]],
+        },
+        context,
+    )["rows"] == [["zone"], [" north "], ["south"]]
