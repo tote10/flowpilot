@@ -345,3 +345,43 @@ def test_smtp_attachment_is_read_by_file_id_and_sent_as_attachment(monkeypatch):
     assert len(sent) == 1
     assert sent[0].get_filename() == "report.csv"
     assert sent[0].get_content() == read_file(file_id)
+
+
+def test_smtp_starttls_verification_does_not_send_mail(monkeypatch):
+    events = []
+
+    class Relay:
+        def __init__(self, host, port, *, timeout):
+            assert host == "relay.example.test"
+            assert port == 587 and timeout > 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def ehlo(self):
+            events.append("ehlo")
+
+        def starttls(self, *, context):
+            assert context.check_hostname
+            events.append("tls")
+
+        def login(self, username, password):
+            assert (username, password) == ("operator", "test-only")
+            events.append("login")
+
+    monkeypatch.setattr("backend.core.smtp.smtplib.SMTP", Relay)
+    result = CONNECTORS["smtp.verify"].invoke(
+        {},
+        ConnectorContext(
+            deadline=monotonic() + 10,
+            secret='{"username":"operator","password":"test-only"}',
+            smtp_host="relay.example.test",
+            smtp_port=587,
+            smtp_tls_mode="starttls",
+        ),
+    )
+    assert result == {"verified": True}
+    assert events == ["ehlo", "tls", "ehlo", "login"]

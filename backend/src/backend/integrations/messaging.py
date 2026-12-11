@@ -1,6 +1,5 @@
 import re
 import smtplib
-import ssl
 from email.message import EmailMessage
 from time import monotonic
 from urllib.parse import urlsplit
@@ -8,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, ValidationError
 
+from backend.core.smtp import smtp_relay
 from backend.engine.executor import NodeError
 from backend.integrations.sdk import Connector, ConnectorContext
 from backend.integrations.tabular import MAX_BYTES
@@ -37,6 +37,8 @@ class MailAttachment(StrictModel):
 class MailMessage(Message):
     sender: Email
     recipient: Email
+    cc: list[Email] = Field(default_factory=list, max_length=20)
+    bcc: list[Email] = Field(default_factory=list, max_length=20)
     subject: str = Field(min_length=1, max_length=160, pattern=r"^[^\r\n]+$")
     attachments: list[MailAttachment] = Field(default_factory=list, max_length=3)
 
@@ -100,16 +102,71 @@ def telegram(data: TelegramMessage, context: ConnectorContext) -> Delivery:
     return post(context, url, {"chat_id": data.chat_id, "text": data.text})
 
 
-def smtp_send(data: MailMessage, context: ConnectorContext) -> Delivery:
+class CheckConnection(StrictModel):
+    pass
+
+
+class ConnectionResult(StrictModel):
+    verified: bool
+
+
+def smtp_connection(context: ConnectorContext, message: EmailMessage | None) -> None:
     if not context.smtp_host:
         raise NodeError("Installation SMTP relay is not configured")
     try:
         auth = MailAuth.model_validate_json(context.secret or "")
     except ValidationError:
         raise NodeError("Invalid SMTP credential") from None
+    timeout = min(5, context.deadline - monotonic())
+    if timeout <= 0:
+        raise NodeError("Execution time limit exceeded")
+    try:
+        with smtp_relay(
+            context.smtp_host, context.smtp_port, context.smtp_tls_mode, timeout
+        ) as smtp:
+            smtp.login(auth.username, auth.password)
+            if message is not None and smtp.send_message(message):
+                raise NodeError(
+                    "The relay accepted some recipients and refused others. Review recipients before replaying."
+                )
+    except smtplib.SMTPAuthenticationError:
+        raise NodeError(
+            "SMTP authentication failed. Check the username and app password."
+        ) from None
+    except smtplib.SMTPRecipientsRefused:
+        raise NodeError(
+            "SMTP relay refused the recipients. Check the destination addresses."
+        ) from None
+    except smtplib.SMTPNotSupportedError:
+        raise NodeError(
+            "SMTP relay does not support the configured encryption or authentication mode."
+        ) from None
+    except smtplib.SMTPResponseException as exc:
+        raise NodeError(
+            "SMTP relay refused the request", retryable=400 <= exc.smtp_code < 500
+        ) from None
+    except (OSError, smtplib.SMTPException):
+        detail = (
+            "SMTP delivery could not be confirmed"
+            if message is not None
+            else "Could not verify SMTP connectivity or TLS"
+        )
+        raise NodeError(detail) from None
+
+
+def smtp_check(_data: CheckConnection, context: ConnectorContext) -> ConnectionResult:
+    smtp_connection(context, None)
+    return ConnectionResult(verified=True)
+
+
+def smtp_send(data: MailMessage, context: ConnectorContext) -> Delivery:
     message = EmailMessage()
     message["From"] = data.sender
     message["To"] = data.recipient
+    if data.cc:
+        message["Cc"] = ", ".join(data.cc)
+    if data.bcc:
+        message["Bcc"] = ", ".join(data.bcc)
     message["Subject"] = data.subject
     message.set_content(data.text)
     total = 0
@@ -126,24 +183,7 @@ def smtp_send(data: MailMessage, context: ConnectorContext) -> Delivery:
             subtype="octet-stream",
             filename=attachment.filename,
         )
-    timeout = min(5, context.deadline - monotonic())
-    if timeout <= 0:
-        raise NodeError("Execution time limit exceeded")
-    try:
-        with smtplib.SMTP_SSL(
-            context.smtp_host,
-            context.smtp_port,
-            timeout=timeout,
-            context=ssl.create_default_context(),
-        ) as smtp:
-            smtp.login(auth.username, auth.password)
-            smtp.send_message(message)
-    except smtplib.SMTPResponseException as exc:
-        raise NodeError(
-            "SMTP relay refused the request", retryable=400 <= exc.smtp_code < 500
-        ) from None
-    except (OSError, smtplib.SMTPException):
-        raise NodeError("SMTP delivery could not be confirmed") from None
+    smtp_connection(context, message)
     return Delivery(accepted=True)
 
 
@@ -151,5 +191,8 @@ MESSAGING = {
     "slack.send": Connector(Message, Delivery, slack, "slack_webhook"),
     "discord.send": Connector(DiscordMessage, Delivery, discord, "discord_webhook"),
     "telegram.send": Connector(TelegramMessage, Delivery, telegram, "telegram_bot"),
+    "smtp.verify": Connector(
+        CheckConnection, ConnectionResult, smtp_check, "smtp_login"
+    ),
     "smtp.send": Connector(MailMessage, Delivery, smtp_send, "smtp_login"),
 }

@@ -1,10 +1,10 @@
 import logging
 import smtplib
-import ssl
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
 from backend.core.config import Settings
+from backend.core.smtp import smtp_relay
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +25,8 @@ def send_reset(settings: Settings, email: str, token: str) -> None:
         f"Use this link within 30 minutes to reset your password:\n\n{link}\n"
     )
     try:
-        with smtplib.SMTP_SSL(
-            settings.smtp_host,
-            settings.smtp_port,
-            timeout=8,
-            context=ssl.create_default_context(),
+        with smtp_relay(
+            settings.smtp_host, settings.smtp_port, settings.smtp_tls_mode, timeout=8
         ) as smtp:
             if settings.smtp_username and settings.smtp_password:
                 smtp.login(

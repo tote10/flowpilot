@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, JsonValue
 from pydantic_core import ValidationError
 
+from backend.core.smtp import SMTPMode
 from backend.engine.executor import NodeError
 from backend.schemas.workflows import HttpConfig, StrictModel
 
@@ -38,6 +39,7 @@ class ConnectorContext:
     open_file: Callable[[UUID], AbstractContextManager[BinaryIO]] | None = None
     pdf_font_path: str | None = None
     binary_http: Callable[[str, BinaryIO], JsonValue] | None = None
+    smtp_tls_mode: SMTPMode = "implicit"
 
 
 @dataclass(frozen=True)

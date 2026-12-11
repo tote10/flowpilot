@@ -47,7 +47,7 @@ export function productApi(workspace: string) {
     files: () => send<WorkspaceFile[]>("/files"),
     limits: () => send<FileLimits>("/files/limits"),
     credentials: (kind?: string, limit = 100, offset = 0) => send<Credential[]>(`${path}/credentials?${params({ kind, limit, offset })}`),
-    createCredential: (name: string, kind: string, secret: Record<string, Json>) => send<Credential>(`${path}/credentials`, "POST", { name, kind, secret: Object.keys(secret).length === 1 && typeof secret.token === "string" && ["google_sheets_oauth"].includes(kind) ? secret.token : JSON.stringify(secret) }),
+    createCredential: (name: string, kind: string, secret: Record<string, Json>) => send<Credential>(`${path}/credentials`, "POST", { name, kind, secret: Object.keys(secret).length === 1 && typeof secret.token === "string" && ["google_sheets_oauth", "slack_webhook", "discord_webhook", "telegram_bot"].includes(kind) ? secret.token : JSON.stringify(secret) }),
     removeCredential: (id: string) => send<void>(`${path}/credentials/${encodeURIComponent(id)}`, "DELETE"),
     keys: () => send<Key[]>(`${path}/api-keys`),
     issueKey: (name: string, scopes: string[]) => send<Key & { token: string }>(`${path}/api-keys`, "POST", { name, scopes }),

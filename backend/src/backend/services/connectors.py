@@ -116,6 +116,7 @@ def run_connector(
                 http=http,
                 smtp_host=smtp_host,
                 smtp_port=smtp_port,
+                smtp_tls_mode=settings.smtp_tls_mode if settings else "implicit",
                 postgres=postgres,
                 mysql=mysql,
                 authorized_http=authorized_http,

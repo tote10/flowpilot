@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     mysql_connector_tls: bool = True
     smtp_host: str | None = None
     smtp_port: int = Field(default=465, ge=1, le=65535)
+    smtp_tls_mode: Literal["implicit", "starttls"] = "implicit"
     smtp_sender: str | None = None
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None

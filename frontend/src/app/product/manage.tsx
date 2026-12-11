@@ -21,6 +21,7 @@ const serviceNames: Record<string, [string, string]> = {
   "table.clean": ["Clean tabular data", "Filter, deduplicate and sort rows."],
   "table.group": ["Summarize tabular data", "Group rows and calculate totals or averages."],
   "email.extract": ["Read an email file", "Extract the message and supported attachments from an EML file."],
+  "smtp.verify": ["Verify an SMTP connection", "Check TLS and authentication without sending a message."],
   "smtp.send": ["Send email through SMTP", "Send a message through an approved mail relay."],
   "slack.send": ["Send a Slack message", "Post a workflow notification to a configured Slack destination."],
   "discord.send": ["Send a Discord message", "Post a workflow notification to a configured Discord destination."],
@@ -77,6 +78,9 @@ export function Integrations({ workspace }: { workspace: Workspace }) {
 }
 
 const credentialFields: Record<string, { key: string; label: string; secret?: boolean; optional?: boolean }[]> = {
+  slack_webhook: [{ key: "token", label: "Slack incoming webhook URL", secret: true }],
+  discord_webhook: [{ key: "token", label: "Discord webhook URL", secret: true }],
+  telegram_bot: [{ key: "token", label: "Telegram bot token", secret: true }],
   smtp_login: [{ key: "username", label: "SMTP username" }, { key: "password", label: "SMTP password", secret: true }],
   postgres_login: [{ key: "username", label: "Database username" }, { key: "password", label: "Database password", secret: true }, { key: "database", label: "Database name" }],
   mysql_login: [{ key: "username", label: "Database username" }, { key: "password", label: "Database password", secret: true }, { key: "database", label: "Database name" }],
@@ -129,7 +133,7 @@ function CredentialDialog({ workspace, onClose }: { workspace: Workspace; onClos
     <label className="field">Integration type<select value={kind} onChange={(event) => { setKind(event.target.value); setFields({}); }}>{kinds.map((item) => <option key={item} value={item}>{human(item)}</option>)}</select></label>
     {kind === "google_sheets_oauth" && <label className="field">Authentication method<select value={oauth} onChange={(event) => { setOauth(event.target.value); setFields({}); }}><option value="refresh">OAuth refresh credentials</option><option value="token">Short-lived access token</option></select></label>}
     {shape.map(({ key, label, secret, optional }) => <label className="field" key={key}>{label}{optional && " (optional)"}<input required={!optional} maxLength={4096} type={secret ? "password" : key === "origin" ? "url" : "text"} autoComplete="off" value={fields[key] ?? ""} onChange={(event) => setFields({ ...fields, [key]: event.target.value })} /></label>)}
-    <Failure error={create.error || available.error} /><p className="hint">Saving a credential does not contact the provider. Run a workflow to verify the connection.</p><button className="button primary" disabled={create.isPending || !kinds.includes(kind)}>{create.isPending ? "Saving…" : "Save credential"}</button>
+    {kind === "smtp_login" && <p className="hint">Set the relay host, port and TLS mode at installation level. Gmail requires an eligible Google account with two-step verification and an app password. Use Verify an SMTP connection to test TLS and login before sending mail.</p>}<Failure error={create.error || available.error} /><p className="hint">Saving a credential does not contact the provider. Run a workflow to verify the connection.</p><button className="button primary" disabled={create.isPending || !kinds.includes(kind)}>{create.isPending ? "Saving…" : "Save credential"}</button>
   </form>}</WorkspaceDialog>;
 }
 

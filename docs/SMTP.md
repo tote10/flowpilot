@@ -1,0 +1,9 @@
+# Workflow email
+
+Set `SMTP_HOST` and `SMTP_PORT` to your approved relay in the installation configuration. Use `SMTP_TLS_MODE=implicit` for a relay expecting TLS on connection, commonly port 465. Use `SMTP_TLS_MODE=starttls` for a relay that requires upgrading, commonly port 587. Restart the API and worker after changing these settings. The connection always verifies the TLS certificate. Workspace credentials authenticate to the installation's configured relay and cannot change its network destination.
+
+For Gmail SMTP with username and password authentication, use the full email address and a Google app password from an eligible account with 2-Step Verification. Some managed accounts and security policies disable app passwords. Use an approved custom SMTP relay if the account has no app-password option. Confirm that the relay allows the sender address you configure. [Google app-password requirements](https://support.google.com/accounts/answer/185833?hl=en)
+
+Create an SMTP login in **Credentials**. Saving it stores encrypted configuration. To check a connection, run a workflow using **Verify an SMTP connection** and the selected credential. The action opens TLS and authenticates without submitting an email. A successful check confirms the login at that moment. Sender and delivery policies still apply when you send.
+
+Use **Send email through SMTP** to set the sender, primary recipient, optional CC and BCC, subject and plain-text message. Map workflow input or an upstream step into any of these fields. Attachments can reference files from the same workspace, including generated PDFs, with the existing limit of 128 KiB combined. Scheduling and conditional delivery use the regular workflow trigger and condition nodes. Review any partial recipient refusal before replaying to avoid duplicate deliveries.
