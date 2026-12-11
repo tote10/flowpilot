@@ -10,7 +10,7 @@ function record(value: Json | undefined): Record<string, Json> {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-export type ReferenceSource = { id: string; label: string; connector?: string };
+export type ReferenceSource = { id: string; label: string; connector?: string; capturesError?: boolean };
 
 export function upstreamIds(node: string, edges: { source: string; target: string }[]): Set<string> {
   const visited = new Set<string>();
@@ -40,6 +40,7 @@ export function IntegrationFields({ workspace, canListCredentials, source, onCha
   const choices = [{ value: "{{input}}", label: "Workflow input" }, ...references.flatMap((reference) => {
     const source = catalog.data?.find((item) => item.key === reference.connector);
     const fields = Object.keys(source?.output_schema.properties ?? {});
+    if (reference.capturesError) return ["ok", "value", "error", ...fields.map((field) => `value.${field}`)].map((field) => ({ value: `{{${reference.id}.${field}}}`, label: `${reference.label} · ${human(field)}` }));
     return [
       { value: `{{${reference.id}}}`, label: `${reference.label} · all output` },
       ...fields.filter((field) => /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(field)).map((field) => ({ value: `{{${reference.id}.${field}}}`, label: `${reference.label} · ${human(field)}` })),
@@ -66,6 +67,8 @@ export function IntegrationFields({ workspace, canListCredentials, source, onCha
         {["file_id", "logo_file_id"].includes(key) && <label className="field">Select a stored file<select value={typeof values[key] === "string" && files.data?.some((file) => file.id === values[key]) ? values[key] : ""} onChange={(event) => { if (event.target.value) parameter(key, event.target.value); }}><option value="">Choose a file</option>{files.data?.map((file) => <option value={file.id} key={file.id}>{file.filename}</option>)}</select></label>}
       </div>)}
       <label className="field">Retries<select value={String(config.retries ?? 0)} onChange={(event) => update({ retries: Number(event.target.value) })}>{[0, 1, 2, 3].map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label className="field">On error<select value={String(config.on_error ?? "stop")} onChange={(event) => update({ on_error: event.target.value })}><option value="stop">Stop the workflow</option><option value="output">Expose result for a recovery branch</option></select></label>
+      {config.on_error === "output" && <p className="hint">Connect a condition that checks this step’s ok output. Successful data is in value.</p>}
     </>}
     <button type="button" className="button secondary" aria-expanded={advanced || invalid} onClick={() => setAdvanced(!advanced)}>{advanced ? "Hide advanced JSON" : "Edit advanced JSON"}</button>
     {(advanced || invalid) && <label className="field">Configuration JSON<textarea rows={9} value={source} onChange={(event) => onChange(event.target.value)} spellCheck={false} /></label>}

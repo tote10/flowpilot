@@ -164,7 +164,9 @@ def execute(
             edge_active(edge, outputs) for edge in incoming[node.id]
         ):
             return Step(node_id=node.id, status="skipped", attempts=0)
-        retries = node.config.retries if node.type in {"http", "integration"} else 0
+        recoverable = node.type in {"http", "integration"}
+        retries = node.config.retries if recoverable else 0
+        capture_error = recoverable and node.config.on_error == "output"
         for attempt in range(1, retries + 2):
             if attempt > 1 and is_cancelled is not None and is_cancelled():
                 return Step(node_id=node.id, status="skipped", attempts=attempt - 1)
@@ -181,6 +183,8 @@ def execute(
                 )
                 if monotonic() >= deadline:
                     raise NodeError("Execution time limit exceeded")
+                if capture_error:
+                    output = {"ok": True, "value": output, "error": None}
                 return Step(
                     node_id=node.id, status="succeeded", attempts=attempt, output=output
                 )
@@ -188,6 +192,14 @@ def execute(
                 if exc.retryable and attempt <= retries:
                     sleep(min(2 ** (attempt - 1), max(0, deadline - monotonic())))
                     continue
+                if capture_error and monotonic() < deadline:
+                    return Step(
+                        node_id=node.id,
+                        status="handled",
+                        attempts=attempt,
+                        output={"ok": False, "value": None, "error": str(exc)},
+                        error=str(exc),
+                    )
                 return Step(
                     node_id=node.id, status="failed", attempts=attempt, error=str(exc)
                 )
@@ -206,7 +218,7 @@ def execute(
                 results = list(workers.map(run_node, group))
         failure = None
         for node, step in zip(group, results, strict=True):
-            if step.status == "succeeded":
+            if step.status in {"succeeded", "handled"}:
                 try:
                     remaining_bytes -= json_size(step.output)
                     if remaining_bytes < 0:

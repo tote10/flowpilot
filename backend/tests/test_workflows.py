@@ -254,3 +254,58 @@ def test_versioned_draft_publish_replay_and_idempotency(client_db):
     with Session(engine) as db:
         run_execution(db, UUID(replay["id"]), [])
     assert client.get(replay_path).json()["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("capture", [True, False])
+def test_http_failure_routes_only_when_explicitly_captured(capture):
+    from time import monotonic
+
+    from backend.engine.executor import NodeError, execute
+    from backend.schemas.workflows import Definition
+
+    definition = Definition.model_validate(
+        {
+            "nodes": [
+                node("start", "trigger", {}),
+                node(
+                    "request",
+                    "http",
+                    {
+                        "method": "GET",
+                        "url": "https://example.test",
+                        "on_error": "output" if capture else "stop",
+                    },
+                ),
+                node(
+                    "choose",
+                    "condition",
+                    {"left": "{{request.ok}}", "operator": "eq", "right": True},
+                ),
+                node("recover", "transform", {"value": "{{request.error}}"}),
+            ],
+            "edges": [
+                edge("start", "request"),
+                edge("request", "choose"),
+                edge("choose", "recover", "false"),
+            ],
+        }
+    )
+
+    def failed_request(*_):
+        raise NodeError("Upstream unavailable")
+
+    steps = []
+    failure = execute(definition, {}, failed_request, steps.append, monotonic() + 5)
+    if capture:
+        assert failure is None
+        assert steps[1].status == "handled"
+        assert steps[1].output == {
+            "ok": False,
+            "value": None,
+            "error": "Upstream unavailable",
+        }
+        assert steps[-1].output == "Upstream unavailable"
+    else:
+        assert failure and "Upstream unavailable" in failure
+        assert steps[1].status == "failed"
+        assert len(steps) == 2

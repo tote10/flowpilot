@@ -1,6 +1,6 @@
 import { Copy, Link2, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { IntegrationFields, upstreamIds } from "../product/schema-fields";
+import { IntegrationFields, upstreamIds, type ReferenceSource } from "../product/schema-fields";
 import type { Branch, Json } from "./api";
 import { nodeOptions, type BoardNode, type BoardEdge } from "./graph";
 
@@ -30,7 +30,12 @@ export function NodeInspector({
         if (config && typeof config === "object" && "connector" in config && typeof config.connector === "string") connector = config.connector;
       } catch { /* Incomplete configuration remains editable. */ }
     }
-    return { id: candidate.id, label: candidate.data.label, connector };
+    let capturesError = candidate.data.fields.on_error === "output";
+    if (candidate.data.kind === "integration") {
+      try { capturesError = JSON.parse(candidate.data.fields.advanced ?? "{}")?.on_error === "output"; }
+      catch { /* Incomplete configuration remains editable. */ }
+    }
+    return { id: candidate.id, label: candidate.data.label, connector, capturesError };
   });
   const targets = nodes.filter((other) => other.id !== node.id && other.data.kind !== "trigger");
 
@@ -44,17 +49,17 @@ export function NodeInspector({
       <label className="field">Node name<input maxLength={120} value={label} onChange={(event) => onChange({ kind, fields, label: event.target.value })} /></label>
       {kind === "trigger" && <p className="muted">Passes input from a manual run, webhook, or schedule to the workflow.</p>}
       {kind === "transform" && (
-        <ValueInput name="Output value" value={fields.value ?? ""} onChange={(value) => setField("value", value)} />
+        <ValueInput references={references} name="Output value" value={fields.value ?? ""} onChange={(value) => setField("value", value)} />
       )}
       {kind === "condition" && (
         <>
-          <ValueInput name="Left value" value={fields.left ?? ""} onChange={(value) => setField("left", value)} />
+          <ValueInput references={references} name="Left value" value={fields.left ?? ""} onChange={(value) => setField("left", value)} />
           <label className="field">Operator<select value={fields.operator ?? "eq"} onChange={(event) => setField("operator", event.target.value)}>
             <option value="eq">Equals</option><option value="ne">Does not equal</option>
             <option value="gt">Greater than</option><option value="ge">At least</option>
             <option value="lt">Less than</option><option value="le">At most</option>
           </select></label>
-          <ValueInput name="Right value" value={fields.right ?? ""} onChange={(value) => setField("right", value)} />
+          <ValueInput references={references} name="Right value" value={fields.right ?? ""} onChange={(value) => setField("right", value)} />
         </>
       )}
       {kind === "http" && (
@@ -65,6 +70,8 @@ export function NodeInspector({
           <label className="field">Request URL<input type="url" value={fields.url ?? ""} onChange={(event) => setField("url", event.target.value)} placeholder="https://api.example.com/items" /></label>
           <details open={fields.body ? true : undefined}><summary>Optional request body</summary><label className="field">Request body JSON<textarea rows={4} value={fields.body ?? ""} onChange={(event) => setField("body", event.target.value)} spellCheck={false} /></label></details>
           <label className="field">Retries<select value={fields.retries ?? "0"} onChange={(event) => setField("retries", event.target.value)}>{["0", "1", "2", "3"].map((count) => <option key={count}>{count}</option>)}</select></label>
+          <label className="field">On error<select value={fields.on_error ?? "stop"} onChange={(event) => setField("on_error", event.target.value)}><option value="stop">Stop the workflow</option><option value="output">Expose result for a recovery branch</option></select></label>
+          {fields.on_error === "output" && <p className="hint">Connect a condition that checks this step’s ok output. Successful data is in value.</p>}
         </>
       )}
       {kind === "integration" && <IntegrationFields workspace={workspaceId} canListCredentials={canListCredentials} source={fields.advanced ?? "{}"} onChange={(value) => setField("advanced", value)} references={references} />}
@@ -87,7 +94,7 @@ export function NodeInspector({
   );
 }
 
-function ValueInput({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
+function ValueInput({ name, value, onChange, references }: { name: string; value: string; references?: ReferenceSource[]; onChange: (value: string) => void }) {
   let parsed: Json | undefined;
   try { parsed = JSON.parse(value) as Json; } catch { /* Show incomplete values in the JSON editor. */ }
   const inferred = typeof parsed === "string" ? parsed.startsWith("{{") ? "reference" : "text" : typeof parsed === "number" ? "number" : typeof parsed === "boolean" ? "boolean" : parsed === null ? "empty" : "json";
@@ -96,6 +103,9 @@ function ValueInput({ name, value, onChange }: { name: string; value: string; on
   const defaults = { text: '""', reference: '"{{input}}"', number: "0", boolean: "false", empty: "null", json: "{}" };
   return <div className="node-value">
     <label className="field">{name} type<select value={mode} onChange={(event) => { const next = event.target.value as keyof typeof defaults; setSelected(next); onChange(defaults[next]); }}><option value="reference">Reference</option><option value="text">Text</option><option value="number">Number</option><option value="boolean">Yes or no</option><option value="empty">Empty</option><option value="json">JSON object or list</option></select></label>
+    {mode === "reference" && references && <label className="field">Choose a source<select value="" onChange={(event) => { if (event.target.value) onChange(JSON.stringify(event.target.value)); }}><option value="">Select an available value</option><option value="{{input}}">Workflow input</option>{references.flatMap((item) => item.capturesError
+      ? ["ok", "value", "error"].map((field) => <option key={`${item.id}.${field}`} value={`{{${item.id}.${field}}}`}>{item.label} · {field}</option>)
+      : [<option key={item.id} value={`{{${item.id}}}`}>{item.label} · all output</option>])}</select></label>}
     {mode === "json" ? <label className="field">{name} JSON<textarea rows={5} value={value} onChange={(event) => onChange(event.target.value)} spellCheck={false} /></label>
       : mode === "boolean" ? <label className="field">{name}<select value={String(parsed === true)} onChange={(event) => onChange(event.target.value)}><option value="true">Yes</option><option value="false">No</option></select></label>
       : mode === "number" ? <label className="field">{name}<input type="number" step="any" value={value} onChange={(event) => onChange(event.target.value)} /></label>

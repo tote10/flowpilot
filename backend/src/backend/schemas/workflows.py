@@ -56,6 +56,7 @@ class HttpConfig(StrictModel):
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
     body: JsonValue = None
     retries: int = Field(default=0, ge=0, le=3)
+    on_error: Literal["stop", "output"] = "stop"
 
 
 class HttpNode(NodeBase):
@@ -91,6 +92,7 @@ class IntegrationConfig(StrictModel):
     params: dict[str, JsonValue]
     credential_id: UUID | None = None
     retries: int = Field(default=0, ge=0, le=3)
+    on_error: Literal["stop", "output"] = "stop"
 
 
 class IntegrationNode(NodeBase):
@@ -158,7 +160,7 @@ class RunRequest(StrictModel):
 
 class Step(StrictModel):
     node_id: NodeId
-    status: Literal["succeeded", "failed", "skipped"]
+    status: Literal["succeeded", "failed", "skipped", "handled"]
     attempts: int
     output: JsonValue = None
     error: str | None = None

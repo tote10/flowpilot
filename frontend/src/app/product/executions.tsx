@@ -80,7 +80,7 @@ export function ExecutionPage({ workspace, id }: { workspace: Workspace; id: str
       <section className="product-panel result-panel"><div className="panel-title"><div><h2>Execution steps</h2><p>Outputs, attempts and errors recorded by the worker</p></div>{workflow.data && <ButtonLink href={`/workflows/${run.workflow_id}`}>Open workflow</ButtonLink>}</div>
         <div className="result-body"><details><summary>Workflow input</summary><pre>{JSON.stringify(run.input, null, 2)}</pre></details>
         {!run.steps.length && <p>No steps have been recorded yet.</p>}
-        {run.steps.map((step) => <details key={step.node_id} open={step.status === "failed" || undefined}><summary><strong>{label(step.node_id)}</strong> <Status value={step.status} /> <small>{step.attempts} {step.attempts === 1 ? "attempt" : "attempts"}</small></summary><Failure error={step.error} />{step.status === "succeeded" && <pre>{JSON.stringify(step.output, null, 2)}</pre>}</details>)}</div>
+        {run.steps.map((step) => <details key={step.node_id} open={step.status === "failed" || undefined}><summary><strong>{label(step.node_id)}</strong> <Status value={step.status} /> <small>{step.attempts} {step.attempts === 1 ? "attempt" : "attempts"}</small></summary><Failure error={step.error} />{(step.status === "succeeded" || step.status === "handled") && <pre>{JSON.stringify(step.output, null, 2)}</pre>}</details>)}</div>
       </section>
     </>}
   </div>;
@@ -88,6 +88,19 @@ export function ExecutionPage({ workspace, id }: { workspace: Workspace; id: str
 
 function Output({ value }: { value: Json }) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
+    const warnings = Array.isArray(value.warnings) ? value.warnings.filter((item): item is string => typeof item === "string") : [];
+    if (value.values && typeof value.values === "object" && !Array.isArray(value.values) && Array.isArray(value.warnings)) {
+      const fields = Object.entries(value.values);
+      return <div className="document-output"><dl>{fields.map(([name, result]) => <div key={name}><dt>{name}</dt><dd>{String(result ?? "No unambiguous value")}</dd></div>)}</dl><DocumentWarnings warnings={warnings} /></div>;
+    }
+    if (Array.isArray(value.tables) && Array.isArray(value.warnings)) {
+      const tables = value.tables.filter((table) => table && typeof table === "object" && !Array.isArray(table) && Array.isArray(table.rows));
+      return <div className="document-output"><DocumentWarnings warnings={warnings} />{tables.map((item, index) => {
+        const table = item as { page?: Json; rows: Json[] };
+        const rows = table.rows.filter(Array.isArray) as Json[][];
+        return <section key={index}><h4>Page {String(table.page ?? index + 1)}</h4>{rows.length ? <div className="table-scroll"><table className="product-table"><thead><tr>{rows[0].map((_, column) => <th scope="col" key={column}>Column {column + 1}</th>)}</tr></thead><tbody>{rows.slice(0, 50).map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, column) => <td key={column}>{String(cell ?? "")}</td>)}</tr>)}</tbody></table></div> : <p>No rows matched the table settings.</p>}{rows.length > 50 && <p>Showing 50 of {rows.length} rows. The execution step contains the rest.</p>}</section>;
+      })}</div>;
+    }
     const pages = value.pages;
     if (Array.isArray(pages) && pages.length) {
       const text = pages.flatMap((page, index) => {
@@ -107,4 +120,10 @@ function Output({ value }: { value: Json }) {
     return <dl className="result-values">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{String(item ?? "—")}</dd></div>)}</dl>;
   }
   return <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>;
+}
+
+
+function DocumentWarnings({ warnings }: { warnings: string[] }) {
+  if (!warnings.length) return null;
+  return <details open><summary>Review {warnings.length} extraction {warnings.length === 1 ? "warning" : "warnings"}</summary><ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>;
 }

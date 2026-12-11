@@ -12,8 +12,8 @@ export const nodeOptions = {
   subworkflow: { label: "Subworkflow", icon: Workflow },
 } satisfies Record<NodeKind, { label: string; icon: typeof Zap }>;
 
-type ConfigFields = Partial<Record<"value" | "left" | "right" | "operator" | "url" | "method" | "body" | "retries" | "advanced", string>>;
-export type BoardNode = Node<{ kind: NodeKind; label: string; fields: ConfigFields; executionStatus?: "succeeded" | "failed" | "skipped" }, "workflow">;
+type ConfigFields = Partial<Record<"value" | "left" | "right" | "operator" | "url" | "method" | "body" | "retries" | "on_error" | "advanced", string>>;
+export type BoardNode = Node<{ kind: NodeKind; label: string; fields: ConfigFields; executionStatus?: "succeeded" | "failed" | "skipped" | "handled" }, "workflow">;
 export type BoardEdge = Edge<{ branch: Branch }>;
 
 export function jsonValue(source: string, label: string): Json {
@@ -60,7 +60,7 @@ export function toBoardNode(node: WorkflowNode): BoardNode {
   for (const key of ["value", "left", "right", "body"] as const) {
     if (Object.hasOwn(node.config, key)) fields[key] = JSON.stringify(node.config[key], null, 2);
   }
-  for (const key of ["url", "method", "operator", "retries"] as const) {
+  for (const key of ["url", "method", "operator", "retries", "on_error"] as const) {
     if (Object.hasOwn(node.config, key)) fields[key] = String(node.config[key]);
   }
   if (isAdvanced(node.type)) fields.advanced = JSON.stringify(node.config, null, 2);
@@ -85,6 +85,7 @@ export function fromBoardNode(node: BoardNode): WorkflowNode {
   };
   if (kind === "http") {
     config = { method: fields.method ?? "GET", url: fields.url?.trim() ?? "", retries: Number(fields.retries ?? 0) };
+    if (fields.on_error === "output") config.on_error = fields.on_error;
     if (fields.body?.trim()) config.body = jsonValue(fields.body, `${label} request body`);
   }
   if (isAdvanced(kind)) {

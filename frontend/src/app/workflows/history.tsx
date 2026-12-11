@@ -132,7 +132,7 @@ function ExecutionDetails({ execution }: { execution: Execution }) {
         <details key={step.node_id} className="step">
           <summary><span>{step.node_id}</span><small>{step.attempts} {step.attempts === 1 ? "attempt" : "attempts"}</small><Status status={step.status} /></summary>
           {step.error && <p className="notice failure">{step.error}</p>}
-          {step.status === "succeeded" && <pre>{JSON.stringify(step.output, null, 2)}</pre>}
+          {(step.status === "succeeded" || step.status === "handled") && <pre>{JSON.stringify(step.output, null, 2)}</pre>}
         </details>
       ))}
     </div>

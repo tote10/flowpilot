@@ -282,7 +282,7 @@ def run_execution(
             if error is not None:
                 raise NodeError(f"Subworkflow failed: {error}")
             result = results.get(config.output_node)
-            if result is None or result.status != "succeeded":
+            if result is None or result.status not in {"succeeded", "handled"}:
                 raise NodeError("Subworkflow did not produce the configured output")
             return result.output
 
