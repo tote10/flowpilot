@@ -1,0 +1,27 @@
+{
+  "http://localhost:8000/api/v1/workspaces/{id}/stats": [
+    200
+  ],
+  "http://localhost:8000/api/v1/executions": [
+    200
+  ],
+  "http://localhost:8000/api/v1/schedules": [
+    200
+  ],
+  "http://localhost:8000/api/v1/templates": [
+    200
+  ],
+  "http://localhost:8000/api/v1/files/limits": [
+    200
+  ],
+  "http://localhost:8000/api/v1/files": [
+    200
+  ],
+  "http://localhost:8000/api/v1/files/raw": [
+    200,
+    201
+  ],
+  "http://localhost:8000/api/v1/workflows/summaries": [
+    200
+  ]
+}

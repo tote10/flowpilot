@@ -1,0 +1,29 @@
+{
+  "journeys": [
+    "Desktop sign-in, invitation-based account creation, viewer permissions and new workspace",
+    "All 13 live template detail endpoints return a real workflow",
+    "Guided CSV upload → execution → exact download (6 actions; 2503 ms from Run to displayed success)",
+    "Technical workflow creation with node library, undo/redo, accessible connection and saved execution",
+    "Timezone-aware schedule publication and upcoming-run display",
+    "Credential creation without secret disclosure and template credential discovery",
+    "PDF text and invoice extraction with built-in samples",
+    "Guided PDF artifact generation",
+    "Malformed CSV fails with step-level recovery guidance",
+    "Files drop, search and byte-exact download in the active workspace",
+    "Workspace switch clears tenant-specific page data",
+    "Workspace owner updates a member's role",
+    "Scoped API key issued once and revoked from Settings",
+    "Laptop, tablet and phone widths without document overflow; phone runs a template",
+    "Keyboard-only skip link, command dialog, page search and navigation",
+    "Axe WCAG A/AA checks on seven authenticated routes"
+  ],
+  "workflowMs": 2503,
+  "csvInteractions": 6,
+  "overviewPerformance": {
+    "domInteractiveMs": 102,
+    "loadMs": 154,
+    "observedLcpMs": 252,
+    "observedLayoutShift": 0.014856632939091435,
+    "sameOriginScriptTransferBytes": 168948
+  }
+}

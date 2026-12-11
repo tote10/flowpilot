@@ -1,0 +1,11 @@
+{
+  "workflowMs": 2503,
+  "csvInteractions": 6,
+  "overviewPerformance": {
+    "domInteractiveMs": 102,
+    "loadMs": 154,
+    "observedLcpMs": 252,
+    "observedLayoutShift": 0.014856632939091435,
+    "sameOriginScriptTransferBytes": 168948
+  }
+}
