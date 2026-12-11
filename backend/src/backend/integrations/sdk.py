@@ -1,5 +1,7 @@
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from typing import BinaryIO
 from uuid import UUID
 
 from pydantic import BaseModel, JsonValue
@@ -33,6 +35,9 @@ class ConnectorContext:
     form_http: Callable[[str, dict[str, str]], JsonValue] | None = None
     probe_http: Callable[[str], JsonValue] | None = None
     ocr_endpoint: str | None = None
+    open_file: Callable[[UUID], AbstractContextManager[BinaryIO]] | None = None
+    pdf_font_path: str | None = None
+    binary_http: Callable[[str, BinaryIO], JsonValue] | None = None
 
 
 @dataclass(frozen=True)
@@ -49,9 +54,13 @@ class Connector[Config: BaseModel, Output: BaseModel]:
             raise NodeError("Integration credential is unavailable")
         try:
             validated = self.config.model_validate(params)
-        except ValidationError:
+        except ValidationError as exc:
+            issues = exc.errors(include_input=False, include_context=False)[:3]
+            paths = ", ".join(
+                ".".join(map(str, item["loc"])) or "parameters" for item in issues
+            )
             raise NodeError(
-                "Integration parameters do not match the connector schema"
+                f"Integration parameters do not match the connector schema. Check: {paths}"
             ) from None
         try:
             result = self.execute(validated, context)

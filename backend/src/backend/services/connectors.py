@@ -1,4 +1,7 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from tempfile import SpooledTemporaryFile
+from typing import BinaryIO
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
@@ -6,13 +9,14 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.core.config import Settings
 from backend.core.security import credential_context, decrypt
 from backend.engine.executor import NodeError
 from backend.integrations.registry import CONNECTORS
 from backend.integrations.sdk import ConnectorContext, StoredArtifact
 from backend.models.security import Credential
 from backend.schemas.workflows import HttpConfig, IntegrationConfig
-from backend.services.files import find_file, store_file
+from backend.services.files import FILE_CHUNK_BYTES, file_chunks, find_file, store_file
 
 
 def get_credential(
@@ -54,6 +58,8 @@ def run_connector(
     form_http: Callable[[str, dict[str, str]], JsonValue],
     probe_http: Callable[[str], JsonValue],
     ocr_endpoint: str | None,
+    settings: Settings | None = None,
+    binary_http: Callable[[str, BinaryIO], JsonValue] | None = None,
 ) -> JsonValue:
     connector = CONNECTORS.get(config.connector)
     if connector is None:
@@ -70,16 +76,24 @@ def run_connector(
             raise NodeError("Credential could not be opened") from None
     db.commit()
 
-    def read_file(file_id: UUID) -> bytes:
-        item = find_file(db, workspace_id, file_id, load_content=True)
+    @contextmanager
+    def open_file(file_id: UUID) -> Iterator[BinaryIO]:
+        item = find_file(db, workspace_id, file_id, lock="read")
         if item is None:
             raise NodeError("Workspace file is missing or expired")
-        value = item.content
-        db.commit()
-        return value
+        with SpooledTemporaryFile(max_size=FILE_CHUNK_BYTES) as stream:
+            for chunk in file_chunks(db, item):
+                stream.write(chunk)
+            db.commit()
+            stream.seek(0)
+            yield stream
+
+    def read_file(file_id: UUID) -> bytes:
+        with open_file(file_id) as stream:
+            return stream.read()
 
     def save_file(filename: str, value: bytes) -> StoredArtifact:
-        item = store_file(db, workspace_id, filename, value)
+        item = store_file(db, workspace_id, filename, value, settings)
         return StoredArtifact(
             file_id=item.id,
             filename=item.filename,
@@ -104,6 +118,9 @@ def run_connector(
                 form_http=form_http,
                 probe_http=probe_http,
                 ocr_endpoint=ocr_endpoint,
+                open_file=open_file,
+                binary_http=binary_http,
+                pdf_font_path=settings.pdf_font_path if settings else None,
             ),
         )
         db.commit()

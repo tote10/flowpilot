@@ -1,3 +1,5 @@
+from math import isfinite
+from operator import ge, gt, le, lt
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
@@ -20,8 +22,15 @@ Rows = Annotated[list[Row], Field(min_length=1, max_length=MAX_ROWS)]
 
 class Filter(StrictModel):
     column: Column
-    operator: Literal["equals", "not_equals", "contains"] = "equals"
+    operator: Literal["equals", "not_equals", "contains", "gt", "ge", "lt", "le"] = (
+        "equals"
+    )
     value: Cell
+
+
+class SortColumn(StrictModel):
+    column: Column
+    descending: bool = False
 
 
 class Conversion(StrictModel):
@@ -38,6 +47,7 @@ class CleanTable(StrictModel):
     filters: list[Filter] = Field(default_factory=list, max_length=20)
     convert: list[Conversion] = Field(default_factory=list, max_length=MAX_COLUMNS)
     trim: bool = True
+    sort: list[SortColumn] = Field(default_factory=list, max_length=8)
 
 
 def convert(value: Cell, target: str) -> Cell:
@@ -65,6 +75,12 @@ def matches(value: Cell, condition: Filter) -> bool:
             isinstance(value, str)
             and isinstance(condition.value, str)
             and condition.value in value
+        )
+    if condition.operator in {"gt", "ge", "lt", "le"}:
+        if type(value) not in {int, float} or type(condition.value) not in {int, float}:
+            raise NodeError("Ordered table filters require numeric cells and operands")
+        return {"gt": gt, "ge": ge, "lt": lt, "le": le}[condition.operator](
+            value, condition.value
         )
     equal = type(value) is type(condition.value) and value == condition.value
     return equal if condition.operator == "equals" else not equal
@@ -99,7 +115,8 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
     if len({index for index, _ in conversions}) != len(conversions):
         raise NodeError("A table column may only have one conversion")
 
-    result = [[header[index] for index in projected]]
+    result: list[list[Cell]] = []
+    sort = [(column(rule.column), rule.descending) for rule in data.sort]
     seen: set[tuple[tuple[str, Cell], ...]] = set()
     index = 1
     for table in [data.rows, *data.append]:
@@ -128,8 +145,104 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
                 if key in seen:
                     continue
                 seen.add(key)
-            result.append([row[i] for i in projected])
+            result.append(row)
+    for index, descending in reversed(sort):
+        populated = [row for row in result if row[index] is not None]
+        blanks = [row for row in result if row[index] is None]
+        try:
+            populated.sort(key=lambda row: row[index], reverse=descending)
+        except TypeError:
+            raise NodeError(
+                "Sort columns must contain comparable values. Convert the column first."
+            ) from None
+        result = populated + blanks
+    return Table(
+        rows=[
+            [header[i] for i in projected],
+            *[[row[i] for i in projected] for row in result],
+        ]
+    )
+
+
+class Measure(StrictModel):
+    name: Column
+    operation: Literal["count", "sum", "average", "min", "max"]
+    column: Column | None = None
+
+
+class GroupTable(StrictModel):
+    rows: Rows
+    group_by: list[Column] = Field(default_factory=list, max_length=10)
+    measures: list[Measure] = Field(min_length=1, max_length=20)
+
+
+def group(data: GroupTable, context: ConnectorContext) -> Table:
+    header = data.rows[0]
+    output = [*data.group_by, *(measure.name for measure in data.measures)]
+    if len(set(header)) != len(header) or len(set(output)) != len(output):
+        raise NodeError("Group input and output columns must be unique")
+    try:
+        keys = [header.index(name) for name in data.group_by]
+        columns = [
+            header.index(measure.column) if measure.column is not None else None
+            for measure in data.measures
+        ]
+    except ValueError:
+        raise NodeError("Grouping references an unknown column") from None
+    if any(
+        column is None and measure.operation != "count"
+        for measure, column in zip(data.measures, columns, strict=True)
+    ):
+        raise NodeError("Numeric aggregation requires a column")
+    groups: dict[tuple[tuple[str, Cell], ...], list[list[Cell]]] = {}
+    if not keys:
+        groups[()] = []
+    for index, row in enumerate(data.rows[1:], start=1):
+        validate_row(row, index, context)
+        if len(row) != len(header):
+            raise NodeError("Table rows must match the header width")
+        key = tuple((type(row[i]).__name__, row[i]) for i in keys)
+        groups.setdefault(key, []).append(row)
+    result: list[list[Cell]] = [output]
+    for key, rows in groups.items():
+        validate_row(result[0], len(result) - 1, context)
+        cells: list[Cell] = [value for _, value in key]
+        for measure, column in zip(data.measures, columns, strict=True):
+            if column is None:
+                cells.append(len(rows))
+                continue
+            values = [row[column] for row in rows if row[column] is not None]
+            if measure.operation == "count":
+                cells.append(len(values))
+                continue
+            if any(type(value) not in {int, float} for value in values):
+                raise NodeError(
+                    "Numeric aggregation requires numeric cells. Convert the column first."
+                )
+            try:
+                value = aggregate(measure.operation, values)
+                if value is not None and not isfinite(value):
+                    raise OverflowError
+            except OverflowError:
+                raise NodeError(
+                    "Numeric aggregate exceeds the supported range"
+                ) from None
+            cells.append(value)
+        result.append(cells)
     return Table(rows=result)
 
 
-TABLE_OPS = {"table.clean": Connector(CleanTable, Table, clean)}
+def aggregate(operation: str, values: list) -> int | float | None:
+    if operation == "sum":
+        return sum(values)
+    if not values:
+        return None
+    if operation == "average":
+        return sum(values) / len(values)
+    return min(values) if operation == "min" else max(values)
+
+
+TABLE_OPS = {
+    "table.clean": Connector(CleanTable, Table, clean),
+    "table.group": Connector(GroupTable, Table, group),
+}

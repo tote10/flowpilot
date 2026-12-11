@@ -3,6 +3,7 @@ import json
 import socket
 from collections.abc import Collection
 from time import monotonic
+from typing import BinaryIO
 from urllib.parse import urlencode
 
 import httpx
@@ -25,6 +26,7 @@ def request_http(
     *,
     form: dict[str, str] | None = None,
     status_only: bool = False,
+    binary: BinaryIO | None = None,
 ) -> JsonValue:
     try:
         target = httpx.URL(url)
@@ -47,7 +49,7 @@ def request_http(
         origin in private_origins,
     )
     pinned_target = target.copy_with(host=address)
-    timeout = min(5, deadline - monotonic())
+    timeout = min(25 if binary is not None else 5, deadline - monotonic())
     if timeout <= 0:
         raise NodeError("Execution time limit exceeded")
     headers = {"Accept-Encoding": "identity", "Host": target.netloc.decode("ascii")}
@@ -63,6 +65,13 @@ def request_http(
             raise NodeError("Form transport requires a POST request")
         headers["Content-Type"] = "application/x-www-form-urlencoded"
         content = urlencode(form).encode("ascii")
+    if binary is not None:
+        if config.method != "POST" or body is not None or form is not None:
+            raise NodeError("Binary transport requires a POST request")
+        headers["Content-Type"] = "application/octet-stream"
+        headers["Content-Length"] = str(binary.seek(0, 2))
+        binary.seek(0)
+        content = iter(lambda: binary.read(256 * 1024), b"")
     try:
         with (
             httpx.Client(

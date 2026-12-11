@@ -3,8 +3,11 @@ import binascii
 import csv
 import io
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from time import monotonic
+from typing import BinaryIO
 from uuid import UUID
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
@@ -14,6 +17,7 @@ from openpyxl.utils.exceptions import IllegalCharacterError, InvalidFileExceptio
 from pydantic import Field, RootModel, model_validator
 
 from backend.engine.executor import NodeError
+from backend.engine.json_data import json_size
 from backend.integrations.sdk import Connector, ConnectorContext, StoredArtifact
 from backend.schemas.workflows import StrictModel
 
@@ -22,7 +26,7 @@ MAX_ROWS = 1000
 MAX_COLUMNS = 50
 MAX_BYTES = 128 * 1024
 MAX_BASE64 = 4 * ((MAX_BYTES + 2) // 3)
-MAX_EXPANDED_EXCEL = 2 * 1024 * 1024
+MAX_EXPANDED_EXCEL = 24 * 1024 * 1024
 
 
 class ReadTable(StrictModel):
@@ -36,12 +40,35 @@ class ReadTable(StrictModel):
         return self
 
 
-def read_bytes(data: ReadTable, context: ConnectorContext) -> bytes:
+@contextmanager
+def open_bytes(data: ReadTable, context: ConnectorContext) -> Iterator[BinaryIO]:
+    if data.file_id is not None and context.open_file is not None:
+        with context.open_file(data.file_id) as stream:
+            yield stream
+        return
     if data.content is not None:
-        return decode(data.content)
-    if data.file_id is None or context.read_file is None:
+        value = decode(data.content)
+    elif data.file_id is not None and context.read_file is not None:
+        value = context.read_file(data.file_id)
+    else:
         raise NodeError("Workspace file access is unavailable")
-    return context.read_file(data.file_id)
+    with io.BytesIO(value) as stream:
+        yield stream
+
+
+def read_bytes(data: ReadTable, context: ConnectorContext) -> bytes:
+    # MIME parsing and the existing OCR protocol intentionally retain the small input budget.
+    with open_bytes(data, context) as stream:
+        value = stream.read(MAX_BYTES + 1)
+    if len(value) > MAX_BYTES:
+        raise NodeError("This connector accepts files up to 128 KiB")
+    return value
+
+
+class ReadRows(ReadTable):
+    offset: int = Field(default=0, ge=0, le=100_000)
+    limit: int | None = Field(default=None, ge=1, le=MAX_ROWS)
+    header: bool = False
 
 
 class WriteTable(StrictModel):
@@ -52,7 +79,7 @@ class WriteTable(StrictModel):
     )
 
 
-class ReadWorkbook(ReadTable):
+class ReadWorkbook(ReadRows):
     sheet: str | None = Field(default=None, min_length=1, max_length=31)
 
 
@@ -108,16 +135,42 @@ def validate_row(row: tuple | list, index: int, context: ConnectorContext) -> No
         raise NodeError("Execution time limit exceeded")
 
 
-def csv_read(data: ReadTable, context: ConnectorContext) -> Table:
-    rows = []
+def read_window(
+    source: Iterator[list[Cell]],
+    data: ReadRows,
+    context: ConnectorContext,
+) -> Table:
+    rows: list[list[Cell]] = []
+    remaining = 240 * 1024
+    for index, row in enumerate(source):
+        if monotonic() >= context.deadline:
+            raise NodeError("Execution time limit exceeded")
+        data_index = index - int(data.header)
+        if 0 <= data_index < data.offset:
+            continue
+        if data.limit is not None and data_index >= data.offset + data.limit:
+            break
+        validate_row(row, len(rows) - int(data.header and bool(rows)), context)
+        try:
+            remaining -= json_size(row) + 1
+        except ValueError:
+            remaining = -1
+        if remaining < 0:
+            raise NodeError("Table output is too large. Read a smaller row window.")
+        rows.append(row)
+    return Table(rows=rows)
+
+
+def csv_read(data: ReadRows, context: ConnectorContext) -> Table:
     try:
-        stream = io.StringIO(read_bytes(data, context).decode("utf-8-sig"), newline="")
-        for index, row in enumerate(csv.reader(stream, strict=True)):
-            validate_row(row, index, context)
-            rows.append(row)
+        with open_bytes(data, context) as source:
+            stream = io.TextIOWrapper(source, encoding="utf-8-sig", newline="")
+            try:
+                return read_window(csv.reader(stream, strict=True), data, context)
+            finally:
+                stream.detach()
     except (UnicodeError, csv.Error):
         raise NodeError("File is not valid UTF-8 CSV") from None
-    return Table(rows=rows)
 
 
 def csv_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
@@ -148,39 +201,9 @@ def escape_formula(value: Cell) -> Cell:
 
 
 def excel_read(data: ReadWorkbook, context: ConnectorContext) -> Table:
-    stream = io.BytesIO(read_bytes(data, context))
     try:
-        with ZipFile(stream) as archive:
-            contents = archive.infolist()
-            if (
-                len(contents) > 128
-                or sum(item.file_size for item in contents) > MAX_EXPANDED_EXCEL
-            ):
-                raise NodeError("Expanded workbook exceeds its processing limit")
-            for item in contents:
-                if item.filename.endswith((".xml", ".rels")):
-                    content = archive.read(item).replace(bytes(1), b"")
-                    if b"<!DOCTYPE" in content or b"<!ENTITY" in content:
-                        raise NodeError(
-                            "Workbook XML document declarations are not allowed"
-                        )
-        workbook = load_workbook(
-            stream, read_only=True, data_only=True, keep_links=False
-        )
-        try:
-            if data.sheet is not None and data.sheet not in workbook.sheetnames:
-                raise NodeError("Requested workbook sheet does not exist")
-            sheet = (
-                workbook.worksheets[0] if data.sheet is None else workbook[data.sheet]
-            )
-            sheet.reset_dimensions()
-            result = []
-            for index, row in enumerate(sheet.iter_rows(values_only=True)):
-                validate_row(row, index, context)
-                result.append([excel_value(value) for value in row])
-            return Table(rows=result)
-        finally:
-            workbook.close()
+        with open_bytes(data, context) as stream:
+            return read_excel_stream(stream, data, context)
     except (
         BadZipFile,
         InvalidFileException,
@@ -190,6 +213,47 @@ def excel_read(data: ReadWorkbook, context: ConnectorContext) -> Table:
         ParseError,
     ):
         raise NodeError("File is not a supported XLSX workbook") from None
+
+
+def read_excel_stream(
+    stream: BinaryIO, data: ReadWorkbook, context: ConnectorContext
+) -> Table:
+    with ZipFile(stream) as archive:
+        contents = archive.infolist()
+        if (
+            len(contents) > 128
+            or sum(item.file_size for item in contents) > MAX_EXPANDED_EXCEL
+        ):
+            raise NodeError("Expanded workbook exceeds its 24 MiB processing limit")
+        for item in contents:
+            if item.filename.endswith((".xml", ".rels")):
+                with archive.open(item) as xml:
+                    tail = b""
+                    for chunk in iter(lambda: xml.read(64 * 1024), b""):
+                        if monotonic() >= context.deadline:
+                            raise NodeError("Execution time limit exceeded")
+                        section = tail + chunk.replace(b"\0", b"")
+                        if b"<!DOCTYPE" in section or b"<!ENTITY" in section:
+                            raise NodeError(
+                                "Workbook XML document declarations are not allowed"
+                            )
+                        tail = section[-10:]
+    workbook = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
+    try:
+        if data.sheet is not None and data.sheet not in workbook.sheetnames:
+            raise NodeError("Requested workbook sheet does not exist")
+        sheet = workbook.worksheets[0] if data.sheet is None else workbook[data.sheet]
+        sheet.reset_dimensions()
+        return read_window(
+            (
+                [excel_value(value) for value in row]
+                for row in sheet.iter_rows(values_only=True)
+            ),
+            data,
+            context,
+        )
+    finally:
+        workbook.close()
 
 
 def excel_value(value: object) -> Cell:
@@ -226,7 +290,7 @@ def excel_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
 
 
 TABULAR = {
-    "csv.read": Connector(ReadTable, Table, csv_read),
+    "csv.read": Connector(ReadRows, Table, csv_read),
     "csv.write": Connector(WriteTable, FileOutput, csv_write),
     "excel.read": Connector(ReadWorkbook, Table, excel_read),
     "excel.write": Connector(WriteTable, FileOutput, excel_write),

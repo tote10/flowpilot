@@ -3,6 +3,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from time import monotonic
+from typing import BinaryIO
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -29,7 +30,6 @@ from backend.services.versions import (
     subworkflow_version,
 )
 
-EXECUTION_SECONDS = 60
 DELIVERY_LEASE = timedelta(seconds=30)
 logger = logging.getLogger(__name__)
 
@@ -236,6 +236,9 @@ def run_execution(
         def probe_http(url: str) -> JsonValue:
             return http(HttpConfig(url=url, method="GET"), None, url, status_only=True)
 
+        def binary_http(url: str, stream: BinaryIO) -> JsonValue:
+            return http(HttpConfig(url=url, method="POST"), None, url, binary=stream)
+
         connector = partial(
             run_connector,
             db=session,
@@ -251,6 +254,8 @@ def run_execution(
             form_http=form_http,
             probe_http=probe_http,
             ocr_endpoint=settings.ocr_endpoint if settings else None,
+            settings=settings,
+            binary_http=binary_http,
         )
 
         def invoke_subworkflow(

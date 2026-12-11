@@ -11,8 +11,8 @@ from backend.core.config import Settings
 from backend.core.logging import configure_logging
 from backend.core.redis import create_redis_client
 from backend.db.session import create_database_engine
+from backend.schemas.workflows import MAX_WORKFLOW_SECONDS
 from backend.services.executions import (
-    EXECUTION_SECONDS,
     collect_pending,
     run_execution,
 )
@@ -54,7 +54,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         name="flowpilot.execute",
         shared=False,
         ignore_result=True,
-        time_limit=EXECUTION_SECONDS + 10,
+        time_limit=MAX_WORKFLOW_SECONDS + 10,
     )
     def execute_workflow(execution_id: str) -> None:
         with session_factory() as session:

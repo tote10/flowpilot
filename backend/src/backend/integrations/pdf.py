@@ -1,13 +1,17 @@
 from base64 import b64encode
+from functools import lru_cache
+from hashlib import sha256
 from io import BytesIO
 from textwrap import wrap
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PdfReadError
 from reportlab.lib.pagesizes import A4
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from backend.engine.executor import NodeError
@@ -15,6 +19,7 @@ from backend.integrations.sdk import Connector, ConnectorContext
 from backend.integrations.tabular import (
     FileOutput,
     ReadTable,
+    open_bytes,
     read_bytes,
     write_artifact,
 )
@@ -22,15 +27,15 @@ from backend.schemas.workflows import HttpConfig, StrictModel
 
 
 class Document(StrictModel):
-    title: str = Field(min_length=1, max_length=80, pattern=r"^[\x20-\x7E]+$")
-    text: str = Field(max_length=12000, pattern=r"^[\x09\x0A\x0D\x20-\x7E]*$")
+    title: str = Field(min_length=1, max_length=80)
+    text: str = Field(max_length=12000)
     filename: str | None = Field(default=None, min_length=1, max_length=120)
     page_numbers: bool = False
 
 
 class ReadDocument(ReadTable):
-    pages: list[Annotated[int, Field(ge=1, le=20)]] | None = Field(
-        default=None, min_length=1, max_length=20
+    pages: list[Annotated[int, Field(ge=1, le=100)]] | None = Field(
+        default=None, min_length=1, max_length=100
     )
     require_text: bool = False
 
@@ -44,21 +49,43 @@ class Scan(ReadTable):
         default_factory=lambda: [1], min_length=1, max_length=3
     )
 
+    languages: list[Literal["eng", "fra", "amh"]] = Field(
+        default_factory=lambda: ["eng"], min_length=1, max_length=3
+    )
+
 
 def ocr(data: Scan, context: ConnectorContext) -> Pages:
     if context.ocr_endpoint is None or context.http is None:
         raise NodeError("Installation OCR service is not configured")
     if len(set(data.pages)) != len(data.pages):
         raise NodeError("Requested OCR pages must be unique")
-    value = read_bytes(data, context)
-    if not value.startswith(b"%PDF-"):
-        raise NodeError("OCR input must be a PDF")
     url = context.ocr_endpoint
-    response = context.http(
-        HttpConfig(url=url, method="POST"),
-        {"content": b64encode(value).decode("ascii"), "pages": data.pages},
-        url,
-    )
+    if len(set(data.languages)) != len(data.languages):
+        raise NodeError("Requested OCR languages must be unique")
+    if context.binary_http is not None:
+        from urllib.parse import urlencode
+
+        query = urlencode(
+            {
+                "pages": ",".join(map(str, data.pages)),
+                "languages": "+".join(data.languages),
+            }
+        )
+        with open_bytes(data, context) as stream:
+            if not stream.read(5) == b"%PDF-":
+                raise NodeError("OCR input must be a PDF")
+            if stream.seek(0, 2) > 10 * 1024**2:
+                raise NodeError("OCR accepts PDFs up to 10 MiB")
+            stream.seek(0)
+            response = context.binary_http(f"{url}?{query}", stream)
+    else:
+        value = read_bytes(data, context)
+        if not value.startswith(b"%PDF-"):
+            raise NodeError("OCR input must be a PDF")
+        payload = {"content": b64encode(value).decode("ascii"), "pages": data.pages}
+        if "languages" in data.model_fields_set:
+            payload["languages"] = data.languages
+        response = context.http(HttpConfig(url=url, method="POST"), payload, url)
     body = response.get("body") if isinstance(response, dict) else None
     pages = body.get("pages") if isinstance(body, dict) else None
     if (
@@ -70,7 +97,37 @@ def ocr(data: Scan, context: ConnectorContext) -> Pages:
     return Pages(pages=pages)
 
 
+@lru_cache(maxsize=8)
+def unicode_font(path: str) -> str:
+    name = "FlowPilot-" + sha256(path.encode()).hexdigest()[:12]
+    try:
+        pdfmetrics.registerFont(TTFont(name, path))
+    except (OSError, TTFError):
+        raise NodeError("The configured PDF Unicode font could not be loaded") from None
+    return name
+
+
 def generate(data: Document, context: ConnectorContext) -> FileOutput:
+    if not data.title.isprintable() or any(
+        not char.isprintable() and char not in "\t\r\n" for char in data.text
+    ):
+        raise NodeError("PDF text contains unsupported control characters")
+    font = "Courier"
+    if not (data.title + data.text).isascii():
+        if not context.pdf_font_path:
+            raise NodeError(
+                "Configure PDF_FONT_PATH to generate documents with non-ASCII text"
+            )
+        font = unicode_font(context.pdf_font_path)
+        supported = pdfmetrics.getFont(font).face.charWidths
+        if any(
+            ord(char) not in supported
+            for char in data.title + data.text
+            if char not in "\t\r\n"
+        ):
+            raise NodeError(
+                "The installed PDF font does not cover some requested characters"
+            )
     stream = BytesIO()
     canvas = Canvas(stream, pagesize=A4, pageCompression=1)
     canvas.setTitle(data.title)
@@ -80,7 +137,7 @@ def generate(data: Document, context: ConnectorContext) -> FileOutput:
     for offset in range(0, len(lines), 55):
         if monotonic() >= context.deadline:
             raise NodeError("Execution time limit exceeded")
-        canvas.setFont("Courier", 10)
+        canvas.setFont(font, 10)
         for index, line in enumerate(lines[offset : offset + 55]):
             canvas.drawString(42, 800 - index * 13, line)
         if data.page_numbers:
@@ -96,27 +153,30 @@ def extract(data: ReadDocument, context: ConnectorContext) -> Pages:
     pages = []
     size = 0
     try:
-        with apply_configuration(
-            maximum_declared_stream_length=2_000_000,
-            array_based_stream_maximum_output_length=2_000_000,
-            zlib_maximum_output_length=2_000_000,
-            lzw_maximum_output_length=2_000_000,
-            run_length_maximum_output_length=2_000_000,
-            jbig2_maximum_output_length=2_000_000,
-            brotli_maximum_output_length=2_000_000,
-            stream_decoding_work_maximum_length=4_000_000,
-            stream_parsing_work_maximum_count=100_000,
-            page_tree_maximum_entries=400,
-            page_tree_maximum_page_entries=1800,
+        with (
+            open_bytes(data, context) as source,
+            apply_configuration(
+                maximum_declared_stream_length=2_000_000,
+                array_based_stream_maximum_output_length=2_000_000,
+                zlib_maximum_output_length=2_000_000,
+                lzw_maximum_output_length=2_000_000,
+                run_length_maximum_output_length=2_000_000,
+                jbig2_maximum_output_length=2_000_000,
+                brotli_maximum_output_length=2_000_000,
+                stream_decoding_work_maximum_length=4_000_000,
+                stream_parsing_work_maximum_count=100_000,
+                page_tree_maximum_entries=400,
+                page_tree_maximum_page_entries=1800,
+            ),
         ):
             reader = PdfReader(
-                BytesIO(read_bytes(data, context)),
+                source,
                 strict=True,
-                xref_stream_maximum_entries=3000,
+                xref_stream_maximum_entries=12000,
             )
-            if reader.is_encrypted or len(reader.pages) > 20:
+            if reader.is_encrypted or len(reader.pages) > 100:
                 raise NodeError(
-                    "Encrypted documents and PDFs over 20 pages are unsupported"
+                    "Encrypted documents and PDFs over 100 pages are unsupported"
                 )
             selected = (
                 data.pages
