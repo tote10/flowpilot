@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./product/product.css";
+import "./product/refinement.css";
 import { WorkflowWorkspace } from "./workflows/workspace";
 
 export const metadata: Metadata = {
