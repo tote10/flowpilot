@@ -1,4 +1,6 @@
 from base64 import b64encode
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
@@ -147,35 +149,41 @@ def generate(data: Document, context: ConnectorContext) -> FileOutput:
     )
 
 
+@contextmanager
+def pdf_reader(data: ReadTable, context: ConnectorContext) -> Iterator[PdfReader]:
+    with (
+        open_bytes(data, context) as source,
+        apply_configuration(
+            maximum_declared_stream_length=2_000_000,
+            array_based_stream_maximum_output_length=2_000_000,
+            zlib_maximum_output_length=2_000_000,
+            lzw_maximum_output_length=2_000_000,
+            run_length_maximum_output_length=2_000_000,
+            jbig2_maximum_output_length=2_000_000,
+            brotli_maximum_output_length=2_000_000,
+            stream_decoding_work_maximum_length=4_000_000,
+            stream_parsing_work_maximum_count=100_000,
+            page_tree_maximum_entries=400,
+            page_tree_maximum_page_entries=1800,
+        ),
+    ):
+        reader = PdfReader(
+            source,
+            strict=True,
+            xref_stream_maximum_entries=12000,
+        )
+        if reader.is_encrypted or len(reader.pages) > 100:
+            raise NodeError(
+                "Encrypted documents and PDFs over 100 pages are unsupported"
+            )
+        yield reader
+
+
 def extract(data: ReadDocument, context: ConnectorContext) -> Pages:
     pages = []
     size = 0
     try:
-        with (
-            open_bytes(data, context) as source,
-            apply_configuration(
-                maximum_declared_stream_length=2_000_000,
-                array_based_stream_maximum_output_length=2_000_000,
-                zlib_maximum_output_length=2_000_000,
-                lzw_maximum_output_length=2_000_000,
-                run_length_maximum_output_length=2_000_000,
-                jbig2_maximum_output_length=2_000_000,
-                brotli_maximum_output_length=2_000_000,
-                stream_decoding_work_maximum_length=4_000_000,
-                stream_parsing_work_maximum_count=100_000,
-                page_tree_maximum_entries=400,
-                page_tree_maximum_page_entries=1800,
-            ),
-        ):
-            reader = PdfReader(
-                source,
-                strict=True,
-                xref_stream_maximum_entries=12000,
-            )
-            if reader.is_encrypted or len(reader.pages) > 100:
-                raise NodeError(
-                    "Encrypted documents and PDFs over 100 pages are unsupported"
-                )
+        with pdf_reader(data, context) as reader:
             selected = (
                 data.pages
                 if data.pages is not None

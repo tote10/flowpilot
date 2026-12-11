@@ -204,12 +204,17 @@ async def receive_upload(
             stream.seek(0)
             prefix = stream.read(8)
             stream.seek(0)
-            if (
-                media_type == "application/pdf" and not prefix.startswith(b"%PDF-")
-            ) or (
-                filename.lower().endswith(".xlsx")
-                and not prefix.startswith(b"PK\x03\x04")
-            ):
+            signatures = {
+                "application/pdf": b"%PDF-",
+                "image/png": b"\x89PNG\r\n\x1a\n",
+                "image/jpeg": b"\xff\xd8\xff",
+            }
+            signature = (
+                b"PK\x03\x04"
+                if filename.lower().endswith(".xlsx")
+                else signatures.get(media_type)
+            )
+            if signature is not None and not prefix.startswith(signature):
                 raise HTTPException(422, "File signature does not match its extension")
             try:
                 item = store_upload(

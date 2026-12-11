@@ -142,3 +142,7 @@
 .studio-condition-row { display: grid; gap: 5px; padding-left: 10px; border-left: 2px solid var(--line); }
 .studio-condition-row > button { justify-self: start; }
 .studio-step .inline-actions { align-items: end; }
+.document-preview { padding: 15px; min-width: 0; }
+.document-sheet { display: grid; gap: 8px; padding: 18px; margin-top: 12px; border: 1px solid var(--line); }
+.document-sheet small { color: var(--muted); }
+.document-sheet p { white-space: pre-wrap; overflow-wrap: anywhere; }

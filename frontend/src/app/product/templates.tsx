@@ -41,11 +41,11 @@ const templateIcon = (template: Template) => chosenIcons[template.id as keyof ty
 
 export function Templates({ workspace, id }: { workspace: Workspace; id?: string }) {
   const catalog = useQuery({ queryKey: ["templates"], queryFn: catalogApi.templates, staleTime: 300_000, enabled: !id });
-  const detail = useQuery({ queryKey: ["template", id], queryFn: () => catalogApi.template(id!), enabled: !!id && !["generate-pdf", "scan-pdf"].includes(id), staleTime: 300_000 });
+  const detail = useQuery({ queryKey: ["template", id], queryFn: () => catalogApi.template(id!), enabled: !!id && !["generate-pdf", "scan-pdf", "document-tools"].includes(id), staleTime: 300_000 });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   if (id) return <div className="product-page"><ButtonLink kind="quiet" href="/templates"><ArrowLeft size={15} /> All templates</ButtonLink>
-    {id === "generate-pdf" ? <GeneratePdf workspace={workspace} /> : id === "scan-pdf" ? <ScanPdf workspace={workspace} /> : <>
+    {id === "generate-pdf" ? <GeneratePdf workspace={workspace} /> : id === "scan-pdf" ? <ScanPdf workspace={workspace} /> : id === "document-tools" ? <DocumentTools workspace={workspace} /> : <>
       <Failure error={detail.error} retry={() => void detail.refetch()} />{detail.isPending && <Load>Loading template…</Load>}
       {detail.data && <TemplateSetup key={detail.data.id} template={detail.data} workspace={workspace} />}
     </>}
@@ -57,7 +57,7 @@ export function Templates({ workspace, id }: { workspace: Workspace; id?: string
   ].filter((item) => (!category || category === "documents") && `${item.name} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()));
   const visible = (catalog.data ?? []).filter((item) => (!category || item.category === category) && `${templateName(item)} ${descriptions[item.id] ?? ""} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="product-page">
-    <Heading title="Template library" description="Start with a ready-to-run business process. Bring your own files or try the included samples." />
+    <Heading title="Template library" description="Start with a ready-to-run business process. Bring your own files or try the included samples." actions={<ButtonLink href="/templates/document-tools">Document tools</ButtonLink>} />
     <div className="table-tools template-tools"><label className="search-field"><Search size={17} /><input aria-label="Search templates" placeholder="Search templates…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><select aria-label="Template category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{choices.map((item) => <option key={item} value={item}>{human(item)}</option>)}</select></div>
     <Failure error={catalog.error} retry={() => void catalog.refetch()} />{catalog.isPending && <Load>Loading templates…</Load>}
     <div className="template-grid">
@@ -178,15 +178,91 @@ function GeneratePdf({ workspace }: { workspace: Workspace }) {
   const start = useStart(workspace);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+  const [size, setSize] = useState("A4");
+  const [orientation, setOrientation] = useState("portrait");
+  const [header, setHeader] = useState("");
+  const [footer, setFooter] = useState("");
+  const [numbered, setNumbered] = useState(true);
+  const [filename, setFilename] = useState("document.pdf");
+  const [logo, setLogo] = useState("");
+  const api = productApi(workspace.id);
+  const files = useQuery({ queryKey: ["files", workspace.id], queryFn: api.files });
   function submit(event: FormEvent) {
     event.preventDefault();
     if (start.isPending || workspace.role === "viewer") return;
     start.mutate({ workflow: { name: "Generate a PDF", schedule_seconds: null, definition: { nodes: [
       { id: "start", type: "trigger", label: "Document input", position: { x: 30, y: 100 }, config: {} },
-      { id: "pdf", type: "integration", label: "Create PDF", position: { x: 300, y: 100 }, config: { connector: "pdf.generate", params: { title: "{{input.title}}", text: "{{input.text}}", filename: "document.pdf" } } },
+      { id: "pdf", type: "integration", label: "Create PDF", position: { x: 300, y: 100 }, config: { connector: "pdf.render", params: {
+        title: "{{input.title}}", sections: [{ kind: "text", text: "{{input.text}}" }], filename,
+        page_size: size, orientation, header, footer, page_numbers: numbered, logo_file_id: logo || null,
+      } } },
     ], edges: [{ source: "start", target: "pdf", branch: null }] } }, input: { title: title.trim(), text } });
   }
-  return <><Heading title="Generate a PDF" description="Turn text into a downloadable PDF in your workspace." /><form className="product-panel setup-form standalone-form" onSubmit={submit}><label className="field">Document title<input required maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)} /></label><label className="field">Document text<textarea required rows={10} maxLength={10000} value={text} onChange={(event) => setText(event.target.value)} /></label><Failure error={start.error} />{workspace.role === "viewer" ? <p>Ask a workspace editor to generate a document.</p> : <div><button className="button primary" disabled={!title.trim() || !text.trim() || start.isPending}><Play size={16} /> {start.isPending ? "Creating…" : "Create PDF"}</button></div>}</form></>;
+  return <><Heading title="Generate a PDF" description="Create a reusable, paginated document from text." /><div className="setup-grid">
+    <form className="product-panel setup-form" onSubmit={submit}>
+      <label className="field">Document title<input required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+      <label className="field">Document text<textarea required rows={9} maxLength={10000} value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <details><summary>Layout and branding</summary><div className="inline-actions">
+        <label className="field">Page size<select value={size} onChange={(event) => setSize(event.target.value)}><option>A4</option><option>Letter</option></select></label>
+        <label className="field">Orientation<select value={orientation} onChange={(event) => setOrientation(event.target.value)}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+        <label className="field">Header<input maxLength={120} value={header} onChange={(event) => setHeader(event.target.value)} /></label>
+        <label className="field">Footer<input maxLength={120} value={footer} onChange={(event) => setFooter(event.target.value)} /></label>
+        <label className="field">Logo<select value={logo} onChange={(event) => setLogo(event.target.value)}><option value="">No logo</option>{files.data?.filter((file) => ["jpg", "jpeg", "png"].includes(fileType(file.filename))).map((file) => <option key={file.id} value={file.id}>{file.filename}</option>)}</select></label>
+        <label className="field">Filename<input required pattern=".+[.]pdf" maxLength={120} value={filename} onChange={(event) => setFilename(event.target.value)} /></label>
+        <label className="check-field"><input type="checkbox" checked={numbered} onChange={(event) => setNumbered(event.target.checked)} /> Page numbers</label>
+      </div></details>
+      <Failure error={start.error || files.error} />{workspace.role === "viewer" ? <p>Ask a workspace editor to generate a document.</p> : <div><button className="button primary" disabled={!title.trim() || !text.trim() || start.isPending}><Play size={16} /> {start.isPending ? "Creating…" : "Create PDF"}</button></div>}
+    </form>
+    <section className="product-panel document-preview"><h2>Content preview</h2><p className="hint">{size} · {human(orientation)}. The generated PDF handles page breaks and typography.</p><div className="document-sheet">{header && <small>{header}</small>}<h3>{title || "Document title"}</h3><p>{text || "Document text"}</p>{footer && <small>{footer}</small>}</div></section>
+  </div></>;
+}
+
+type DocumentField = { name: string; after: string; before: string; required: boolean };
+function DocumentTools({ workspace }: { workspace: Workspace }) {
+  const start = useStart(workspace);
+  const api = productApi(workspace.id);
+  const files = useQuery({ queryKey: ["files", workspace.id], queryFn: api.files });
+  const [mode, setMode] = useState("extract");
+  const [documents, setDocuments] = useState([{ file: "", pages: "" }]);
+  const [rules, setRules] = useState<DocumentField[]>([]);
+  const [filename, setFilename] = useState("combined.pdf");
+  const [error, setError] = useState("");
+  const options = files.data?.filter((file) => fileType(file.filename) === "pdf");
+  const sources = mode === "compose" ? documents : documents.slice(0, 1);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (start.isPending || workspace.role === "viewer") return;
+    setError("");
+    const pages = sources.map((item) => item.pages.trim() ? item.pages.split(",").map((number) => Number(number.trim())) : null);
+    if (pages.some((items) => items?.some((page) => !Number.isInteger(page) || page < 1 || page > 100))) { setError("Enter comma-separated page numbers from 1 to 100."); return; }
+    const nodes: TemplateDetail["workflow"]["definition"]["nodes"] = [{ id: "start", type: "trigger", label: "Document inputs", position: { x: 30, y: 100 }, config: {} }];
+    nodes.push({ id: "document", type: "integration", label: mode === "compose" ? "Compose PDF pages" : "Extract selectable text", position: { x: 275, y: 100 }, config: mode === "compose"
+      ? { connector: "pdf.compose", params: { documents: "{{input.documents}}", filename } }
+      : { connector: "pdf.extract", params: { file_id: "{{input.file_id}}", pages: "{{input.pages}}", require_text: true } } });
+    const edges: TemplateDetail["workflow"]["definition"]["edges"] = [{ source: "start", target: "document", branch: null }];
+    if (mode === "extract" && rules.length) {
+      nodes.push({ id: "fields", type: "integration", label: "Extract configured fields", position: { x: 520, y: 100 }, config: { connector: "pdf.fields", params: { pages: "{{document.pages}}", fields: rules.map((rule) => ({ ...rule, before: rule.before || null })) } } });
+      edges.push({ source: "document", target: "fields", branch: null });
+    }
+    start.mutate({ workflow: { name: mode === "compose" ? "Compose PDF pages" : "Extract document text", schedule_seconds: null, definition: { nodes, edges } }, input: mode === "compose" ? { documents: sources.map((item, index) => ({ file_id: item.file, pages: pages[index] })) } : { file_id: sources[0].file, pages: pages[0] } });
+  }
+  return <><Heading title="Document tools" description="Extract selectable text and custom fields, or split and combine PDF pages." />
+    <form className="product-panel setup-form standalone-form" onSubmit={submit}>
+      <label className="field">Operation<select value={mode} onChange={(event) => { setMode(event.target.value); setError(""); }}><option value="extract">Extract text and fields</option><option value="compose">Split or merge PDF pages</option></select></label>
+      {sources.map((item, index) => <fieldset key={index}><legend>Source {index + 1}</legend><label className="field">PDF file<select required value={item.file} onChange={(event) => setDocuments(documents.map((current, i) => i === index ? { ...current, file: event.target.value } : current))}><option value="">Choose a PDF</option>{options?.map((file) => <option key={file.id} value={file.id}>{file.filename}</option>)}</select></label>
+        <label className="field">Pages in output order<input value={item.pages} maxLength={400} placeholder="All pages" onChange={(event) => setDocuments(documents.map((current, i) => i === index ? { ...current, pages: event.target.value } : current))} /></label>
+        {index > 0 && <button type="button" className="button secondary" onClick={() => setDocuments(documents.filter((_, i) => i !== index))}>Remove source {index + 1}</button>}
+      </fieldset>)}
+      {workspace.role !== "viewer" && <UploadArea workspace={workspace.id} accept=".pdf" onUpload={(file) => setDocuments((previous) => previous.map((item, index) => index === (mode === "compose" ? previous.length - 1 : 0) ? { ...item, file: file.id } : item))} />}
+      {mode === "compose" ? <><button type="button" className="button secondary" disabled={documents.length >= 8} onClick={() => setDocuments([...documents, { file: "", pages: "" }])}>Add source</button><label className="field">Output filename<input required pattern=".+[.]pdf" value={filename} onChange={(event) => setFilename(event.target.value)} /></label></> : <>
+        <p className="hint">Field rules capture text after a literal marker on one line, optionally stopping at a second marker. Use OCR for scanned pages.</p>
+        {rules.map((rule, index) => <fieldset key={index}><legend>Field {index + 1}</legend>{(["name", "after", "before"] as const).map((key) => <label className="field" key={key}>{key === "before" ? "Stop at (optional)" : key === "after" ? "Start after" : "Output name"}<input required={key !== "before"} maxLength={key === "name" ? 100 : 160} value={rule[key]} onChange={(event) => setRules(rules.map((item, i) => i === index ? { ...item, [key]: event.target.value } : item))} /></label>)}
+          <label className="check-field"><input type="checkbox" checked={rule.required} onChange={(event) => setRules(rules.map((item, i) => i === index ? { ...item, required: event.target.checked } : item))} /> Require exactly one distinct value</label>
+          <button type="button" className="button secondary" onClick={() => setRules(rules.filter((_, i) => i !== index))}>Remove field {index + 1}</button></fieldset>)}
+        <button type="button" className="button secondary" disabled={rules.length >= 32} onClick={() => setRules([...rules, { name: "", after: "", before: "", required: false }])}>Add extraction field</button>
+      </>}
+      <Failure error={error || start.error || files.error} />{workspace.role !== "viewer" && <div><button className="button primary" disabled={start.isPending || sources.some((item) => !item.file)}><Play size={16} /> {start.isPending ? "Starting…" : "Process documents"}</button></div>}
+    </form></>;
 }
 
 function ScanPdf({ workspace }: { workspace: Workspace }) {
