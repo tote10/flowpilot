@@ -28,13 +28,11 @@ export function WorkspaceFiles({ workspace, onClose }: { workspace: Workspace; o
     const selected = new FormData(form).get("file");
     if (!(selected instanceof File) || !selected.name) return;
     void perform(async () => {
-      if (selected.size < 1 || selected.size > 128 * 1024) throw new Error("Choose a file between 1 byte and 128 KiB.");
-      const bytes = new Uint8Array(await selected.arrayBuffer());
-      let binary = "";
-      for (let offset = 0; offset < bytes.length; offset += 16384) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
+      const limits = await api.limits();
+      if (selected.size < 1 || selected.size > limits.max_bytes) {
+        throw new Error(`Choose a file between 1 and ${limits.max_bytes.toLocaleString()} bytes.`);
       }
-      await api.upload(selected.name, btoa(binary));
+      await api.upload(selected);
       form.reset();
       await files.refetch();
     });
@@ -42,7 +40,7 @@ export function WorkspaceFiles({ workspace, onClose }: { workspace: Workspace; o
 
   return (
     <WorkspaceDialog title="Workspace files" onClose={onClose}>
-      <p className="muted">Use the file ID in a connector. Files expire after seven days.</p>
+      <p className="muted">Use the file ID in a connector. Expiration is shown beside each file.</p>
       {editable && <form onSubmit={upload}>
         <label className="field">CSV, XLSX, PDF or EML<input name="file" type="file" accept=".csv,.xlsx,.pdf,.eml" required disabled={busy} /></label>
         <button className="button primary" disabled={busy}>Upload</button>

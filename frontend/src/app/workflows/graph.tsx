@@ -13,7 +13,7 @@ export const nodeOptions = {
 } satisfies Record<NodeKind, { label: string; icon: typeof Zap }>;
 
 type ConfigFields = Partial<Record<"value" | "left" | "right" | "operator" | "url" | "method" | "body" | "retries" | "advanced", string>>;
-export type BoardNode = Node<{ kind: NodeKind; label: string; fields: ConfigFields }, "workflow">;
+export type BoardNode = Node<{ kind: NodeKind; label: string; fields: ConfigFields; executionStatus?: "succeeded" | "failed" | "skipped" }, "workflow">;
 export type BoardEdge = Edge<{ branch: Branch }>;
 
 export function jsonValue(source: string, label: string): Json {
@@ -149,10 +149,10 @@ export function connectionError(nodes: BoardNode[], edges: BoardEdge[], connecti
 export function WorkflowCard({ data, selected }: NodeProps<BoardNode>) {
   const { icon: Icon, label } = nodeOptions[data.kind];
   return (
-    <div className={`workflow-card node-${data.kind}${selected ? " is-selected" : ""}`}>
+    <div className={`workflow-card node-${data.kind}${selected ? " is-selected" : ""}${data.executionStatus ? ` node-execution-${data.executionStatus}` : ""}`}>
       {data.kind !== "trigger" && <Handle type="target" position={Position.Left} aria-label="Input" />}
       <span className="node-icon"><Icon size={19} strokeWidth={2} /></span>
-      <div><strong>{data.label || label}</strong><small>{label}</small></div>
+      <div><strong>{data.label || label}</strong><small>{data.executionStatus ? `${label} · ${data.executionStatus}` : label}</small></div>
       {data.kind === "condition" ? (
         <>
           <Handle type="source" position={Position.Right} id="true" className="handle-true" aria-label="True output" />

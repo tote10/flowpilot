@@ -1,13 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link2, UserRoundPlus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { productApi } from "../product/api";
 import { accountApi, type Invitation, type InviteRole, type Member, type Workspace } from "./api";
 
 export const canManageWorkspace = (workspace: Workspace) => workspace.role === "owner" || workspace.role === "admin";
 
 export function WorkspaceDialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    element?.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.focus();
+  }, []);
   return (
     <dialog ref={dialog} className="run-dialog workspace-dialog" aria-labelledby="workspace-dialog-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <div className="dialog-header"><h2 id="workspace-dialog-title">{title}</h2><button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button></div>
@@ -44,11 +49,12 @@ function RoleOptions({ includeAdmin }: { includeAdmin: boolean }) {
   return <>{includeAdmin && <option value="admin">Admin</option>}<option value="editor">Editor</option><option value="viewer">Viewer</option></>;
 }
 
-export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
+export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace; onClose?: () => void }) {
   const members = useQuery({ queryKey: ["members", workspace.id], queryFn: () => accountApi.members(workspace.id) });
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InviteRole>("editor");
   const [invitation, setInvitation] = useState<Invitation | null>(null);
+  const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const owner = workspace.role === "owner";
@@ -56,6 +62,7 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
+    setFeedback("");
     try { await action(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "The membership request failed."); }
     finally { setBusy(false); }
@@ -69,11 +76,10 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
     });
   }
 
-  const invitationUrl = invitation ? new URL(window.location.pathname, window.location.origin) : null;
+  const invitationUrl = invitation ? new URL("/", window.location.origin) : null;
   if (invitation && invitationUrl) invitationUrl.searchParams.set("invite", invitation.token);
 
-  return (
-    <WorkspaceDialog title="Workspace members" onClose={onClose}>
+  const content = <>
       <p className="muted">{workspace.name}</p>
       <form className="member-invite" onSubmit={invite}>
         <label className="field">Email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy} /></label>
@@ -87,16 +93,24 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
           <button className="button secondary" onClick={() => void perform(async () => {
             if (!navigator.clipboard) throw new Error("Select the invitation link to copy it manually.");
             await navigator.clipboard.writeText(invitationUrl.toString());
+            setFeedback("Invitation link copied.");
           })}><Link2 size={15} /> Copy invitation link</button>
+          <button className="button danger" disabled={busy} onClick={() => {
+            if (window.confirm("Revoke this invitation? Its existing link will stop working.")) void perform(async () => {
+              await productApi(workspace.id).revokeInvitation(invitation.id);
+              setInvitation(null); setFeedback("Invitation revoked.");
+            });
+          }}>Revoke invitation</button>
         </div>
       )}
       {error && <p className="notice failure" role="alert">{error}</p>}
+      {feedback && <p className="notice info" role="status">{feedback}</p>}
       {members.isPending && <p role="status">Loading members…</p>}
       {members.isError && <p className="notice failure" role="alert">{members.error.message}</p>}
       <ul className="member-list">
         {members.data?.map((member) => (
           <MemberRow key={member.id} member={member} editable={member.role !== "owner" && (owner || member.role !== "admin")} owner={owner}
-            busy={busy} onChange={(role) => void perform(async () => { await accountApi.changeRole(workspace.id, member.id, role); await members.refetch(); })}
+            busy={busy} onChange={(role) => void perform(async () => { await accountApi.changeRole(workspace.id, member.id, role); await members.refetch(); setFeedback("Member role updated."); })}
             onRemove={() => {
               if (!window.confirm(`Remove ${member.email} from this workspace?`)) return;
               void perform(async () => { await accountApi.removeMember(workspace.id, member.id); await members.refetch(); });
@@ -104,8 +118,8 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
           />
         ))}
       </ul>
-    </WorkspaceDialog>
-  );
+    </>;
+  return onClose ? <WorkspaceDialog title="Workspace members" onClose={onClose}>{content}</WorkspaceDialog> : <section className="product-panel setup-form">{content}</section>;
 }
 
 function MemberRow({ member, editable, owner, busy, onChange, onRemove }: {

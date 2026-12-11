@@ -60,17 +60,18 @@ export interface Workspace { id: string; name: string; role: Role }
 export interface Member extends Account { role: Role }
 export interface Invitation { id: string; token: string; expires_at: string }
 
-const baseUrl = (process.env.NEXT_PUBLIC_FLOWPILOT_API_URL || "http://localhost:8000/api/v1")
+export const baseUrl = (process.env.NEXT_PUBLIC_FLOWPILOT_API_URL || "http://localhost:8000/api/v1")
   .replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function requestResponse(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<Response> {
+export async function requestResponse(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<Response> {
   let response: Response;
   const headers = new Headers(extraHeaders);
-  if (payload !== undefined) headers.set("Content-Type", "application/json");
+  const binary = payload instanceof Blob;
+  if (payload !== undefined) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
   if (method !== "GET") headers.set("X-FlowPilot-CSRF", "1");
   try {
     response = await fetch(`${baseUrl}${path}`, {
@@ -79,7 +80,7 @@ async function requestResponse(path: string, method = "GET", payload?: unknown, 
       credentials: "include",
       referrerPolicy: "no-referrer",
       headers,
-      body: payload !== undefined ? JSON.stringify(payload) : undefined,
+      body: binary ? payload : payload !== undefined ? JSON.stringify(payload) : undefined,
     });
   } catch {
     throw new Error("Could not reach the FlowPilot API. Check that the backend is running.");
@@ -106,19 +107,21 @@ async function requestResponse(path: string, method = "GET", payload?: unknown, 
   return response;
 }
 
-async function request<T>(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<T> {
+export async function request<T>(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<T> {
   const response = await requestResponse(path, method, payload, extraHeaders);
   const content = await response.text();
   return content ? JSON.parse(content) : undefined as T;
 }
 
 const workflowPath = (id: string) => `/workflows/${encodeURIComponent(id)}`;
-const workspacePath = (id: string) => `/workspaces/${encodeURIComponent(id)}`;
+export const workspacePath = (id: string) => `/workspaces/${encodeURIComponent(id)}`;
 const executionPath = (id: string) => `/executions/${encodeURIComponent(id)}`;
 
 export interface WorkspaceFile {
   id: string;
   filename: string;
+  media_type: string;
+  created_at: string;
   size: number;
   expires_at: string;
 }
@@ -128,8 +131,9 @@ export function fileApi(workspaceId: string) {
   const path = (id: string) => `/files/${encodeURIComponent(id)}`;
   return {
     list: () => request<WorkspaceFile[]>("/files", "GET", undefined, headers),
-    upload: (filename: string, content: string) =>
-      request<WorkspaceFile>("/files", "POST", { filename, content }, headers),
+    limits: () => request<{ max_bytes: number }>("/files/limits", "GET", undefined, headers),
+    upload: (file: File) =>
+      request<WorkspaceFile>(`/files/raw?filename=${encodeURIComponent(file.name)}`, "POST", file, headers),
     remove: (id: string) => request<void>(path(id), "DELETE", undefined, headers),
     download: async (id: string) => (await requestResponse(path(id), "GET", undefined, headers)).blob(),
   };
@@ -211,11 +215,13 @@ export function workflowApi(workspaceId: string) {
   const send = <T>(path: string, method = "GET", body?: unknown) =>
     request<T>(path, method, body, { "X-Workspace-Id": workspaceId });
   return {
+    workflow: (id: string) => send<Workflow>(workflowPath(id)),
+    versions: (id: string) => send<WorkflowVersion[]>(`${workflowPath(id)}/versions`),
     workflows: () => send<Workflow[]>("/workflows"),
     save: (id: string | undefined, draft: WorkflowDraft) =>
       id ? send<Workflow>(workflowPath(id), "PUT", draft) : send<Workflow>("/workflows", "POST", draft),
-    saveDraft: (id: string, draft: WorkflowDraft) => send<Workflow>(`${workflowPath(id)}/draft`, "PUT", draft),
-    publish: (id: string) => send<Workflow>(`${workflowPath(id)}/publish`, "POST"),
+    saveDraft: (id: string, draft: WorkflowDraft, expectedVersion?: number) => send<Workflow>(`${workflowPath(id)}/draft${expectedVersion ? `?expected_version=${expectedVersion}` : ""}`, "PUT", draft),
+    publish: (id: string, expectedVersion?: number) => send<Workflow>(`${workflowPath(id)}/publish${expectedVersion ? `?expected_version=${expectedVersion}` : ""}`, "POST"),
     remove: (id: string) => send<void>(workflowPath(id), "DELETE"),
     run: (id: string, input: Json) => send<Execution>(`${workflowPath(id)}/run`, "POST", { input }),
     executions: (id: string, limit: number, offset: number) =>
@@ -231,3 +237,5 @@ export function workflowApi(workspaceId: string) {
     disableWebhook: (id: string) => send<void>(`${workflowPath(id)}/webhook`, "DELETE"),
   };
 }
+
+export interface WorkflowVersion { number: number; name: string; created_at: string; published_at: string | null }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Cable, KeyRound, LogIn, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, Waypoints, KeyRound, LogIn, UserRoundPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { accountApi, type Account } from "./api";
 
@@ -24,7 +24,7 @@ export function clearAuthLink() {
 }
 
 export function Brand() {
-  return <div className="brand"><span className="brand-mark"><Cable size={22} /></span><span>FlowPilot</span></div>;
+  return <div className="brand"><span className="brand-mark"><Waypoints size={23} /></span><span>FlowPilot</span></div>;
 }
 
 const text = {
@@ -36,17 +36,18 @@ const text = {
 } satisfies Record<AuthMode, { title: string; button: string; icon: typeof LogIn }>;
 
 export function AuthPanel({
-  link, account, onAccount, onAccepted, onCancel, onSignOut,
+  link, account, initialMode, onAccount, onAccepted, onCancel, onSignOut,
 }: {
   link: AuthLink | null;
+  initialMode?: AuthMode;
   account: Account | null;
   onAccount: (account: Account | null) => void;
   onAccepted: (account: Account) => void;
   onCancel: () => void;
   onSignOut: () => Promise<void>;
 }) {
-  const [mode, setMode] = useState<AuthMode>(link?.mode ?? "login");
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState<AuthMode>(link?.mode ?? initialMode ?? "login");
+  const [email, setEmail] = useState(initialMode === "reset-request" ? account?.email ?? "" : "");
   const [password, setPassword] = useState("");
   const [token, setToken] = useState(link?.token ?? "");
   const [error, setError] = useState("");
@@ -105,7 +106,7 @@ export function AuthPanel({
       <div className="auth-content">
         <Brand />
         <section className="auth-card">
-          <h1>{config.title}</h1>
+          <div><h1>{config.title}</h1><p className="auth-description">{mode === "login" ? "Sign in to manage your business automations." : mode === "bootstrap" ? "Use the setup token from your installation to create its first account." : mode === "invite" ? "Use your invitation to join a FlowPilot workspace." : "Recover access to your FlowPilot account."}</p></div>
           {mode === "invite" && account && <p className="muted">Signed in as {account.email}.</p>}
           <form onSubmit={submit}>
             {needsEmail && <label className="field">Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy} /></label>}
@@ -113,7 +114,7 @@ export function AuthPanel({
               <label className="field">{mode === "bootstrap" ? "Setup token" : mode === "invite" ? "Invitation token" : "Password reset token"}<input type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} required disabled={busy} /></label>
             )}
             {needsPassword && (
-              <label className="field">{mode === "reset" ? "New password" : "Password"}<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} required disabled={busy} /></label>
+              <label className="field">{mode === "reset" ? "New password" : "Password"}<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={mode === "login" ? undefined : 12} disabled={busy} /></label>
             )}
             {error && <div className="notice failure" role="alert">{error}</div>}
             {notice && <div className="notice info" role="status">{notice}</div>}

@@ -1,16 +1,30 @@
 "use client";
 
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FlaskConical, LogOut, Plus, UserRoundPlus, UsersRound, Workflow as WorkflowIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { accountApi, workflowApi, type Account, type Workflow, type Workspace } from "./api";
+import { BookOpen, ChevronDown, ChevronRight, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserRoundPlus, Workflow as WorkflowIcon, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { accountApi, type Account, type Workspace } from "./api";
 import { AuthPanel, Brand, captureAuthLink, clearAuthLink } from "./auth";
-import { WorkflowEditor } from "./editor";
-import { blankWorkflow, exampleWorkflow } from "./graph";
-import { canManageWorkspace, CreateWorkspaceDialog, WorkspaceMembers } from "./workspace-admin";
-import { WorkspaceFiles } from "./workspace-files";
+import { canManageWorkspace, CreateWorkspaceDialog, WorkspaceDialog } from "./workspace-admin";
+import { Failure, Load, State } from "../product/ui";
+import { sections } from "../product/navigation";
+import { Overview } from "../product/overview";
 
-type Selection = { kind: "saved"; id: string } | { kind: "draft"; key: number; example: boolean };
+const loading = () => <div className="product-page"><Load>Loading workspace view…</Load></div>;
+const WorkflowList = dynamic(() => import("../product/workflows").then((module) => module.WorkflowList), { loading });
+const EditorPage = dynamic(() => import("../product/editor-page").then((module) => module.EditorPage), { loading });
+const Schedules = dynamic(() => import("../product/workflows").then((module) => module.Schedules), { loading });
+const FilesPage = dynamic(() => import("../product/files").then((module) => module.FilesPage), { loading });
+const Templates = dynamic(() => import("../product/templates").then((module) => module.Templates), { loading });
+const ExecutionList = dynamic(() => import("../product/executions").then((module) => module.ExecutionList), { loading });
+const ExecutionPage = dynamic(() => import("../product/executions").then((module) => module.ExecutionPage), { loading });
+const Integrations = dynamic(() => import("../product/manage").then((module) => module.Integrations), { loading });
+const Credentials = dynamic(() => import("../product/manage").then((module) => module.Credentials), { loading });
+const Team = dynamic(() => import("../product/manage").then((module) => module.Team), { loading });
+const Settings = dynamic(() => import("../product/manage").then((module) => module.Settings), { loading });
 
 export function WorkflowWorkspace() {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
@@ -21,6 +35,7 @@ function SessionWorkspace() {
   const queryClient = useQueryClient();
   const session = useQuery({ queryKey: ["account"], queryFn: accountApi.account, staleTime: 30_000, refetchInterval: 60_000 });
   const [link, setLink] = useState(captureAuthLink);
+  const [reset, setReset] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   useEffect(() => {
     clearAuthLink();
@@ -48,13 +63,14 @@ function SessionWorkspace() {
       </>}
     </div></div></main>;
   }
-  if (!session.data || link) {
+  if (!session.data || link || reset) {
     return <AuthPanel
+      initialMode={reset ? "reset-request" : undefined}
       account={session.data}
       link={link}
       onAccount={setAccount}
       onAccepted={(account) => { setAccount(account); setLink(null); }}
-      onCancel={() => setLink(null)}
+      onCancel={() => { setLink(null); setReset(false); }}
       onSignOut={signOut}
     />;
   }
@@ -64,171 +80,136 @@ function SessionWorkspace() {
     logoutError={logoutError}
     onLogout={() => { void signOut().catch((failure: unknown) => setLogoutError(failure instanceof Error ? failure.message : "Could not sign out.")); }}
     onAcceptInvite={() => setLink({ mode: "invite", token: "" })}
+    onReset={() => setReset(true)}
   />;
 }
 
-function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite }: {
-  account: Account; logoutError: string; onLogout: () => void; onAcceptInvite: () => void;
+function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onReset }: {
+  account: Account; logoutError: string; onLogout: () => void; onAcceptInvite: () => void; onReset: () => void;
 }) {
   const client = useQueryClient();
+  const router = useRouter();
+  const path = usePathname();
+  const previousPath = useRef(path);
+  useEffect(() => {
+    if (previousPath.current === path) return;
+    previousPath.current = path;
+    document.getElementById("workspace-main")?.focus({ preventScroll: true });
+  }, [path]);
   const workspaces = useQuery({ queryKey: ["workspaces", account.id], queryFn: accountApi.workspaces });
-  const [selection, setSelection] = useState<string | null>(null);
+  const [selection, setSelection] = useState<string | null>(() => typeof window === "undefined" ? null : window.localStorage.getItem(`flowpilot-workspace-${account.id}`));
   const [dirty, setDirty] = useState(false);
-  const [dialog, setDialog] = useState<"create" | "members" | "files" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "search" | "help" | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [dark, setDark] = useState(() => typeof window !== "undefined" && (window.localStorage.getItem("flowpilot-theme") === "dark" || !window.localStorage.getItem("flowpilot-theme") && window.matchMedia("(prefers-color-scheme: dark)").matches));
+  const [search, setSearch] = useState("");
   const available = workspaces.data ?? [];
   const current = available.find((workspace) => workspace.id === selection) ?? available[0];
+  const [, section = "", id] = path.split("/");
+  const active = sections.find((item) => item.href === (section ? `/${section}` : "/"));
+  const links = sections.filter((item) => !item.admin || current && canManageWorkspace(current));
+  const commandLinks = links.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    return () => { delete document.documentElement.dataset.theme; };
+  }, [dark]);
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault(); setSearch(""); setDialog((prior) => prior === "search" ? null : "search");
+      }
+      if (event.key === "Escape") setMobileNav(false);
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
 
   function canLeave() {
     return !dirty || window.confirm("Discard the unsaved changes to this workflow?");
   }
 
-  function switchTo(id: string) {
-    if (id === current?.id || !canLeave()) return;
-    setDirty(false);
-    setSelection(id);
+  function switchTo(workspace: string) {
+    if (workspace === current?.id || !canLeave()) return;
+    setDirty(false); setSelection(workspace); setMobileNav(false);
+    window.localStorage.setItem(`flowpilot-workspace-${account.id}`, workspace);
+    router.push("/");
   }
 
   function add(workspace: Workspace) {
     client.setQueryData<Workspace[]>(["workspaces", account.id], (existing = []) => [...existing, workspace]);
-    setDirty(false);
-    setSelection(workspace.id);
-    setDialog(null);
+    setDirty(false); setSelection(workspace.id); setDialog(null);
+    window.localStorage.setItem(`flowpilot-workspace-${account.id}`, workspace.id);
+    router.push("/");
   }
 
-  const workspaceTools = (
-    <div className="workspace-tools">
-      {available.length > 0 && <label className="field workspace-select">Workspace<select value={current?.id} onChange={(event) => switchTo(event.target.value)}>
-        {available.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-      </select></label>}
-      <div className="workspace-links">
-        <button className="button sidebar-example" onClick={() => { if (canLeave()) setDialog("create"); }}><Plus size={15} /> New workspace</button>
-        {current && canManageWorkspace(current) && <button className="button sidebar-example" onClick={() => setDialog("members")}><UsersRound size={15} /> Members</button>}
-        {current && <button className="button sidebar-example" onClick={() => setDialog("files")}>Files</button>}
+  function navigate(event: MouseEvent) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (!anchor || anchor.target === "_blank" || anchor.origin !== location.origin || anchor.pathname === path) return;
+    if (!canLeave()) { event.preventDefault(); event.stopPropagation(); return; }
+    setDirty(false); setMobileNav(false); setDialog(null);
+  }
+
+  function toggleTheme() {
+    window.localStorage.setItem("flowpilot-theme", dark ? "light" : "dark");
+    setDark(!dark);
+  }
+
+  return <div className={`product-shell ${collapsed ? "nav-collapsed" : ""} ${mobileNav ? "nav-open" : ""}`} onClickCapture={navigate}>
+    <a className="skip-link" href="#workspace-main">Skip to content</a>
+    <aside className="product-sidebar" id="workspace-navigation">
+      <div className="sidebar-brand"><Link href="/" aria-label="FlowPilot overview"><Brand /></Link><button type="button" className="shell-icon desktop-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button><button type="button" className="shell-icon mobile-toggle" onClick={() => setMobileNav(false)} aria-label="Close workspace menu"><X size={20} /></button></div>
+      <div className="workspace-switch"><span className="workspace-avatar" aria-hidden="true">{current?.name.slice(0, 1).toUpperCase() ?? "W"}</span>
+        <div><label htmlFor="workspace-switcher">Workspace</label><select id="workspace-switcher" value={current?.id ?? ""} onChange={(event) => event.target.value === "new" ? canLeave() && setDialog("create") : switchTo(event.target.value)}>{!current && <option value="">Choose workspace</option>}{available.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}<option value="new">+ New workspace</option></select></div><ChevronDown aria-hidden="true" size={15} />
       </div>
-    </div>
-  );
-  const accountTools = (
-    <div className="account-tools">
-      <div className="account-email" title={account.email}>{account.email}</div>
-      {current && <div className="account-role">{current.role}</div>}
-      {logoutError && <p className="notice failure" role="alert">{logoutError}</p>}
-      <button className="button sidebar-example" onClick={() => { if (canLeave()) onAcceptInvite(); }}><UserRoundPlus size={15} /> Accept invitation</button>
-      <button className="button sidebar-example" onClick={() => { if (canLeave()) onLogout(); }}><LogOut size={15} /> Sign out</button>
-    </div>
-  );
-
-  return (
-    <>
-      {current ? <WorkspaceContent
-        key={current.id}
-        workspace={current}
-        workspaceTools={workspaceTools}
-        accountTools={accountTools}
-        dirty={dirty}
-        onDirty={setDirty}
-      /> : (
-        <div className="app-shell">
-          <aside className="sidebar"><Brand />{workspaceTools}<div className="sidebar-content" />{accountTools}</aside>
-          <main>
-            {workspaces.isPending ? <div className="empty" role="status">Loading workspaces…</div>
-              : workspaces.isError ? <div className="notice failure workspace-error" role="alert"><span>{workspaces.error.message}</span><button className="button secondary" onClick={() => void workspaces.refetch()}>Retry connection</button></div>
-                : <div className="empty"><WorkflowIcon size={25} /><p>No workspaces yet</p><button className="button primary" onClick={() => setDialog("create")}><Plus size={15} /> Create workspace</button></div>}
-          </main>
-        </div>
-      )}
-      {dialog === "create" && <CreateWorkspaceDialog onCreate={add} onClose={() => setDialog(null)} />}
-      {dialog === "members" && current && <WorkspaceMembers workspace={current} onClose={() => setDialog(null)} />}
-      {dialog === "files" && current && <WorkspaceFiles workspace={current} onClose={() => setDialog(null)} />}
-    </>
-  );
-}
-
-function WorkspaceContent({ workspace, workspaceTools, accountTools, dirty, onDirty }: {
-  workspace: Workspace; workspaceTools: ReactNode; accountTools: ReactNode; dirty: boolean; onDirty: (dirty: boolean) => void;
-}) {
-  const queryClient = useQueryClient();
-  const workflowsKey = ["workflows", workspace.id];
-  const workflows = useQuery({ queryKey: workflowsKey, queryFn: workflowApi(workspace.id).workflows });
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const draftCount = useRef(0);
-  const readOnly = workspace.role === "viewer";
-
-  const list = workflows.data ?? [];
-  const current = selection ?? (list.length
-    ? { kind: "saved", id: list[0].id }
-    : { kind: "draft", key: 0, example: !readOnly });
-  const workflow = current.kind === "saved" ? list.find((item) => item.id === current.id) : undefined;
-  const example = current.kind === "draft" && current.example;
-
-  function select(next: Selection) {
-    if (next.kind === "saved" && next.id === workflow?.id) return;
-    if (dirty && !window.confirm("Discard the unsaved changes to this workflow?")) return;
-    onDirty(false);
-    setSelection(next);
-  }
-
-  function save(item: Workflow) {
-    queryClient.setQueryData<Workflow[]>(workflowsKey, (previous = []) =>
-      previous.some((candidate) => candidate.id === item.id)
-        ? previous.map((candidate) => candidate.id === item.id ? item : candidate)
-        : [item, ...previous]
-    );
-    setSelection({ kind: "saved", id: item.id });
-  }
-
-  function remove(id: string) {
-    const next = list.filter((item) => item.id !== id);
-    queryClient.setQueryData(workflowsKey, next);
-    setSelection(next.length ? { kind: "saved", id: next[0].id } : { kind: "draft", key: ++draftCount.current, example: false });
-    onDirty(false);
-  }
-
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <Brand />
-        {workspaceTools}
-        <div className="sidebar-content">
-          {!readOnly && <button className="button sidebar-create" onClick={() => select({ kind: "draft", key: ++draftCount.current, example: false })}><Plus size={17} /> New workflow</button>}
-          <nav className="workflow-list" aria-label="Workflows">
-            <div className="sidebar-label">Workflows</div>
-            {workflows.isPending && <p className="sidebar-message" role="status">Loading workflows…</p>}
-            {workflows.data && list.length === 0 && <p className="sidebar-message">No saved workflows</p>}
-            {list.map((item) => (
-              <button key={item.id} className={workflow?.id === item.id ? "current" : ""} aria-current={workflow?.id === item.id ? "page" : undefined}
-                title={item.name} onClick={() => select({ kind: "saved", id: item.id })}
-              ><WorkflowIcon size={16} /> <span>{item.name}</span></button>
-            ))}
-            {!readOnly && current.kind === "draft" && <div className="draft-entry" aria-current="page"><WorkflowIcon size={16} /> <span>{example ? "Example draft" : "Untitled draft"}</span></div>}
-          </nav>
-        </div>
-        {!readOnly && <button className="button sidebar-example" onClick={() => select({ kind: "draft", key: ++draftCount.current, example: true })}><FlaskConical size={16} /> Load example</button>}
-        {accountTools}
-      </aside>
-      <main>
-        {workflows.isError && (
-          <div className="notice failure workspace-error" role="alert">
-            <span>{workflows.error.message}</span><button className="button secondary" onClick={() => void workflows.refetch()}>Retry connection</button>
-          </div>
-        )}
-        {readOnly && !workflow ? (
-          <div className="empty"><WorkflowIcon size={25} /><p>{workflows.isPending ? "Loading workspace…" : "No workflows available"}</p></div>
-        ) : current.kind === "saved" && !workflow ? (
-          <div className="empty"><WorkflowIcon size={25} /><p>That workflow is unavailable</p><button className="button secondary" onClick={() => select({ kind: "draft", key: ++draftCount.current, example: false })}>Create workflow</button></div>
-        ) : !workflows.isPending || selection ? (
-          <WorkflowEditor
-            key={workflow?.id ?? (current.kind === "draft" ? `draft-${current.key}` : "draft")}
-            workspaceId={workspace.id}
-            readOnly={readOnly}
-            workflow={workflow}
-            initial={workflow ?? (example ? exampleWorkflow : blankWorkflow)}
-            example={example}
-            onSaved={save}
-            onDeleted={remove}
-            onDirty={onDirty}
-          />
-        ) : <div className="empty" role="status">Loading workspace…</div>}
+      {current && <nav className="product-nav" aria-label="Workspace navigation">{["Workspace", "Manage"].map((group) => <div className="nav-group" key={group}><span className="nav-label">{group}</span>{links.filter((item) => item.group === group).map(({ href, icon: Icon, name }) => <Link key={href} href={href} aria-label={name} aria-current={active?.href === href ? "page" : undefined} title={collapsed ? name : undefined}><Icon aria-hidden="true" size={17} /><span>{name}</span></Link>)}</div>)}</nav>}
+      <div className="side-bottom">
+        <button className="side-help" onClick={() => setDialog("help")} title="Help and documentation"><CircleHelp size={17} /><span>Help & documentation</span></button>
+        <details className="account-menu"><summary><span className="account-avatar" aria-hidden="true">{account.email.slice(0, 1).toUpperCase()}</span><span className="account-ident"><strong>{account.email.split("@")[0]}</strong><small>{current?.role ?? "Account"}</small></span><span className="sr-only">Account menu</span><ChevronDown aria-hidden="true" size={15} /></summary>
+          <div className="account-popover"><strong>{account.email}</strong><button className="button quiet" onClick={toggleTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}{dark ? "Use light theme" : "Use dark theme"}</button><button className="button quiet" onClick={() => { if (canLeave()) onAcceptInvite(); }}><UserRoundPlus size={16} /> Accept invitation</button><button className="button quiet" onClick={() => { if (canLeave()) onLogout(); }}><LogOut size={16} /> Sign out</button></div>
+        </details>
+      </div>
+    </aside>
+    <div className="product-main">
+      <header className="product-topbar">
+        <div className="topbar-location"><button className="shell-icon mobile-toggle" type="button" aria-label={mobileNav ? "Close navigation" : "Open navigation"} aria-expanded={mobileNav} aria-controls="workspace-navigation" onClick={() => setMobileNav(!mobileNav)}><Menu size={21} /></button>
+          <nav aria-label="Breadcrumb" className="product-breadcrumb"><span>{current?.name ?? "FlowPilot"}</span><ChevronRight aria-hidden="true" size={13} /><strong>{active?.name ?? "Workspace"}</strong>{id && <><ChevronRight aria-hidden="true" size={13} /><span>{id === "new" ? "New" : "Details"}</span></>}</nav></div>
+        <div className="topbar-actions"><button className="command-trigger" aria-keyshortcuts="Control+K Meta+K" onClick={() => { setSearch(""); setDialog("search"); }}><Search size={16} /> <span>Quick navigation</span><kbd>Ctrl K</kbd></button><button className="shell-icon theme-toggle" onClick={toggleTheme} aria-label={dark ? "Use light theme" : "Use dark theme"} title={dark ? "Use light theme" : "Use dark theme"}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button></div>
+      </header>
+      <main id="workspace-main" tabIndex={-1} className="product-main-content">
+        <Failure error={logoutError || workspaces.error} retry={workspaces.isError ? () => void workspaces.refetch() : undefined} />
+        {workspaces.isPending && <div className="product-page"><Load>Loading workspaces…</Load></div>}
+        {workspaces.data && !current && <div className="product-page first-workspace"><State icon={<WorkflowIcon size={27} />} title="Create your first workspace" description="Keep your workflows, files, and team together in one place."><button className="button primary" onClick={() => setDialog("create")}><Plus size={17} /> Create workspace</button></State></div>}
+        {current && <WorkspaceRoute key={`${current.id}:${path}`} workspace={current} section={section} id={id} onDirty={setDirty} account={account} reset={onReset} />}
       </main>
     </div>
-  );
+    {dialog === "create" && <CreateWorkspaceDialog onCreate={add} onClose={() => setDialog(null)} />}
+    {dialog === "search" && <WorkspaceDialog title="Quick navigation" onClose={() => setDialog(null)}><label className="search-field"><Search size={17} /><input autoFocus data-dialog-initial-focus aria-label="Find a page" placeholder="Find a page…" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => {
+      if (event.key !== "Enter" || !commandLinks.length) return;
+      const destination = commandLinks[0].href;
+      if (destination === path) { setDialog(null); return; }
+      if (canLeave()) { setDialog(null); setDirty(false); router.push(destination); }
+    }} /></label><nav className="command-list" aria-label="Search results">{commandLinks.map(({ href, name, icon: Icon }) => <Link key={href} href={href} onClick={() => setDialog(null)}><Icon size={17} />{name}<ChevronRight size={15} /></Link>)}
+      {!commandLinks.length && <p>No pages match your search.</p>}</nav></WorkspaceDialog>}
+    {dialog === "help" && <WorkspaceDialog title="Help and documentation" onClose={() => setDialog(null)}><div className="help-links"><Link href="/templates"><BookOpen size={18} /> Start with a template and its sample files</Link><Link href="/integrations"><BookOpen size={18} /> Review connector requirements</Link><p>Ask your workspace administrator for provider access, invitations, or deployment configuration.</p><p>Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to open quick navigation.</p></div></WorkspaceDialog>}
+  </div>;
+}
+
+function WorkspaceRoute({ workspace, section, id, onDirty, account, reset }: { workspace: Workspace; section: string; id?: string; onDirty: (value: boolean) => void; account: Account; reset: () => void }) {
+  switch (section) {
+    case "workflows": return id ? <EditorPage workspace={workspace} id={id} onDirty={onDirty} /> : <WorkflowList workspace={workspace} />;
+    case "templates": return <Templates workspace={workspace} id={id} />;
+    case "files": return <FilesPage workspace={workspace} />;
+    case "executions": return id ? <ExecutionPage workspace={workspace} id={id} /> : <ExecutionList workspace={workspace} />;
+    case "schedules": return <Schedules workspace={workspace} id={id} />;
+    case "integrations": return <Integrations workspace={workspace} />;
+    case "credentials": return <Credentials workspace={workspace} />;
+    case "team": return <Team workspace={workspace} />;
+    case "settings": return <Settings workspace={workspace} account={account} reset={reset} />;
+    case "": return <Overview workspace={workspace} />;
+    default: return <div className="product-page"><State icon={<Search size={23} />} title="This page could not be found"><Link className="button primary" href="/">Workspace overview</Link></State></div>;
+  }
 }
