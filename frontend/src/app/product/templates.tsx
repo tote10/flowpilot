@@ -41,11 +41,11 @@ const templateIcon = (template: Template) => chosenIcons[template.id as keyof ty
 
 export function Templates({ workspace, id }: { workspace: Workspace; id?: string }) {
   const catalog = useQuery({ queryKey: ["templates"], queryFn: catalogApi.templates, staleTime: 300_000, enabled: !id });
-  const detail = useQuery({ queryKey: ["template", id], queryFn: () => catalogApi.template(id!), enabled: !!id && !["generate-pdf", "scan-pdf", "document-tools"].includes(id), staleTime: 300_000 });
+  const detail = useQuery({ queryKey: ["template", id], queryFn: () => catalogApi.template(id!), enabled: !!id && !["generate-pdf", "scan-pdf", "document-tools", "configure-email"].includes(id), staleTime: 300_000 });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   if (id) return <div className="product-page"><ButtonLink kind="quiet" href="/templates"><ArrowLeft size={15} /> All templates</ButtonLink>
-    {id === "generate-pdf" ? <GeneratePdf workspace={workspace} /> : id === "scan-pdf" ? <ScanPdf workspace={workspace} /> : id === "document-tools" ? <DocumentTools workspace={workspace} /> : <>
+    {id === "generate-pdf" ? <GeneratePdf workspace={workspace} /> : id === "scan-pdf" ? <ScanPdf workspace={workspace} /> : id === "document-tools" ? <DocumentTools workspace={workspace} /> : id === "configure-email" ? <ConfigureEmail workspace={workspace} /> : <>
       <Failure error={detail.error} retry={() => void detail.refetch()} />{detail.isPending && <Load>Loading template…</Load>}
       {detail.data && <TemplateSetup key={detail.data.id} template={detail.data} workspace={workspace} />}
     </>}
@@ -57,7 +57,7 @@ export function Templates({ workspace, id }: { workspace: Workspace; id?: string
   ].filter((item) => (!category || category === "documents") && `${item.name} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()));
   const visible = (catalog.data ?? []).filter((item) => (!category || item.category === category) && `${templateName(item)} ${descriptions[item.id] ?? ""} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="product-page">
-    <Heading title="Template library" description="Start with a ready-to-run business process. Bring your own files or try the included samples." actions={<ButtonLink href="/templates/document-tools">Document tools</ButtonLink>} />
+    <Heading title="Template library" description="Start with a ready-to-run business process. Bring your own files or try the included samples." actions={<><ButtonLink href="/templates/document-tools">Document tools</ButtonLink><ButtonLink href="/templates/configure-email">Email setup</ButtonLink></>} />
     <div className="table-tools template-tools"><label className="search-field"><Search size={17} /><input aria-label="Search templates" placeholder="Search templates…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><select aria-label="Template category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{choices.map((item) => <option key={item} value={item}>{human(item)}</option>)}</select></div>
     <Failure error={catalog.error} retry={() => void catalog.refetch()} />{catalog.isPending && <Load>Loading templates…</Load>}
     <div className="template-grid">
@@ -291,4 +291,53 @@ function ScanPdf({ workspace }: { workspace: Workspace }) {
     <label className="field">Page number<input type="number" required min={1} max={20} value={page} onChange={(event) => setPage(Number(event.target.value))} /></label>
     <Failure error={files.error || start.error} />{workspace.role === "viewer" ? <p>Ask a workspace editor to run OCR.</p> : <div><button className="button primary" disabled={!file || start.isPending}><Play size={16} /> {start.isPending ? "Starting OCR…" : "Read page"}</button></div>}
   </form></>;
+}
+
+
+function ConfigureEmail({ workspace }: { workspace: Workspace }) {
+  const api = productApi(workspace.id);
+  const admin = canManageWorkspace(workspace);
+  const start = useStart(workspace);
+  const [credential, setCredential] = useState("");
+  const [draft, setDraft] = useState({ sender: "", recipient: "", cc: "", bcc: "", subject: "", text: "" });
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
+  const connections = useQuery({ queryKey: ["smtp-credentials", workspace.id], queryFn: () => api.credentials("smtp_login"), enabled: admin });
+  const files = useQuery({ queryKey: ["files", workspace.id], queryFn: api.files, enabled: admin });
+  function update(key: keyof typeof draft, value: string) { setDraft({ ...draft, [key]: value }); setConfirmed(false); }
+  function destinations(value: string) { return value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean); }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!admin || !confirmed || !credential || start.isPending) return;
+    const attached = (files.data ?? []).filter((file) => attachments.includes(file.id)).map((file) => ({ file_id: file.id, filename: file.filename }));
+    start.mutate({ workflow: { name: "Send an email", schedule_seconds: null, definition: { nodes: [
+      { id: "start", type: "trigger", label: "Email inputs", position: { x: 30, y: 100 }, config: {} },
+      { id: "email", type: "integration", label: "Send through approved relay", position: { x: 300, y: 100 }, config: { connector: "smtp.send", credential_id: credential, params: {
+        sender: "{{input.sender}}", recipient: "{{input.recipient}}", cc: "{{input.cc}}", bcc: "{{input.bcc}}",
+        subject: "{{input.subject}}", text: "{{input.text}}", attachments: "{{input.attachments}}",
+      } } },
+    ], edges: [{ source: "start", target: "email", branch: null }] } }, input: { ...draft, cc: destinations(draft.cc), bcc: destinations(draft.bcc), attachments: attached } });
+  }
+  if (!admin) return <><Heading title="Email setup" description="Ask a workspace administrator to select the relay credential for this workflow." /><ButtonLink href="/integrations">View integration requirements</ButtonLink></>;
+  const total = (files.data ?? []).filter((file) => attachments.includes(file.id)).reduce((sum, file) => sum + file.size, 0);
+  const validLists = [draft.cc, draft.bcc].every((value) => {
+    const addresses = destinations(value);
+    return addresses.length <= 20 && addresses.every((address) => /^[^\s@<>]+@[^\s@<>]+[.][^\s@<>]+$/.test(address));
+  });
+  return <><Heading title="Email setup" description="Prepare a reusable email workflow and confirm the destination before sending." />
+    <form className="product-panel setup-form standalone-form" onSubmit={submit}>
+      <label className="field">SMTP credential<select required value={credential} onChange={(event) => { setCredential(event.target.value); setConfirmed(false); }}><option value="">Select an encrypted credential</option>{connections.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <p className="hint">The local installation supplies the host, port and TLS mode. The credential is stored configuration. Use the SMTP verification action in a workflow to check the connection without sending.</p>
+      <div><ButtonLink href="/credentials">Manage credentials</ButtonLink></div>
+      {(["sender", "recipient"] as const).map((key) => <label key={key} className="field">{key === "sender" ? "Sender address" : "Recipient address"}<input type="email" required maxLength={254} value={draft[key]} onChange={(event) => update(key, event.target.value)} /></label>)}
+      <details><summary>Additional recipients</summary>{(["cc", "bcc"] as const).map((key) => <label key={key} className="field">{key.toUpperCase()} addresses<textarea rows={2} value={draft[key]} placeholder="Separate addresses with commas or new lines" onChange={(event) => update(key, event.target.value)} /></label>)}</details>
+      {!validLists && <p className="notice failure" role="alert">Check the CC and BCC addresses. Each list supports up to 20 valid addresses.</p>}
+      <label className="field">Subject<input required maxLength={160} value={draft.subject} onChange={(event) => update("subject", event.target.value)} /></label>
+      <label className="field">Message<textarea required rows={6} maxLength={4000} value={draft.text} onChange={(event) => update("text", event.target.value)} /></label>
+      <details><summary>Attachments ({attachments.length})</summary><p className="hint">Choose up to three workspace files, totaling at most 128 KiB.</p>{files.data?.map((file) => <label className="check-field" key={file.id}><input type="checkbox" checked={attachments.includes(file.id)} disabled={attachments.length >= 3 && !attachments.includes(file.id)} onChange={(event) => { setAttachments(event.target.checked ? [...attachments, file.id] : attachments.filter((id) => id !== file.id)); setConfirmed(false); }} />{file.filename}</label>)}</details>
+      {total > 128 * 1024 && <p className="notice failure" role="alert">Attachments exceed the combined 128 KiB limit.</p>}
+      <label className="check-field"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I verified the recipients and authorize sending this email.</label>
+      <Failure error={connections.error || files.error || start.error} />
+      <div><button className="button primary" disabled={!credential || !confirmed || !validLists || total > 128 * 1024 || start.isPending}><Mail size={16} /> {start.isPending ? "Starting…" : "Run email workflow"}</button></div>
+    </form></>;
 }
