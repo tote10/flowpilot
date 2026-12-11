@@ -390,3 +390,28 @@ def test_catalog_templates_run_through_final_steps(entry, security_client, monke
             assert (
                 next(sent[0].iter_attachments()).get_filename() == "daily-orders.xlsx"
             )
+
+
+def test_frontend_collections_are_registered_before_resource_routes(security_client):
+    client, _ = security_client
+    bootstrap(client)
+    workspace = WORKSPACE_HEADER["X-Workspace-Id"]
+    endpoints = {
+        f"/workspaces/{workspace}/stats": "workflows",
+        "/workflows/summaries": "items",
+        "/templates": None,
+        "/files": None,
+        "/files/limits": "max_bytes",
+        "/executions": "items",
+        "/schedules": "items",
+    }
+    for route, field in endpoints.items():
+        response = client.get(BASE + route, headers=WORKSPACE_HEADER)
+        assert response.status_code == 200, (route, response.text)
+        data = response.json()
+        if field is not None:
+            assert field in data
+        elif route == "/templates":
+            assert len(data) == 13
+        else:
+            assert isinstance(data, list)
