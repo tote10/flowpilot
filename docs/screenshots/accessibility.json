@@ -1,0 +1,30 @@
+[
+  {
+    "route": "/",
+    "violations": []
+  },
+  {
+    "route": "/templates",
+    "violations": []
+  },
+  {
+    "route": "/files",
+    "violations": []
+  },
+  {
+    "route": "/executions",
+    "violations": []
+  },
+  {
+    "route": "/team",
+    "violations": []
+  },
+  {
+    "route": "/credentials",
+    "violations": []
+  },
+  {
+    "route": "/settings",
+    "violations": []
+  }
+]

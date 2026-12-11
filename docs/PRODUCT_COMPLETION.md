@@ -1,5 +1,7 @@
 # FlowPilot product completion
 
+See the [backend completion report](BACKEND_COMPLETION.md) for current file limits, frontend API contracts, and final backend verification.
+
 Release status is **release candidate, production sign-off pending**. A milestone is complete when its acceptance checks pass and the evidence is recorded here.
 
 ## Repository audit
@@ -215,7 +217,7 @@ Workspace owners and admins can list and write `/workspaces/{id}/credentials` wi
 | `smtp.send` | Sender, recipient, subject and text. Workspace `smtp_login` contains JSON username/password. Installation config fixes the TLS relay endpoint |
 | `slack.send`, `discord.send`, `telegram.send` | Text and Telegram chat ID where applicable. Use `slack_webhook`, `discord_webhook`, or `telegram_bot` credentials |
 | `postgres.read_rows`, `mysql.read_rows` | Table, columns, optional schema, equality filter, order and limit. Use database, username and password in `postgres_login` or `mysql_login`. The administrator configures the host and port. Use a dedicated read-only database user |
-| `google_sheets.read`, `google_sheets.append` | Spreadsheet ID and range, plus rows for append. Use a current scoped OAuth token as `google_sheets_oauth`. Token refresh is an open lifecycle item |
+| `google_sheets.read`, `google_sheets.append` | Spreadsheet ID and range, plus rows for append. Use a current scoped OAuth token as `google_sheets_oauth`. Refresh is available with compatible OAuth credentials and covered by fixtures. Live Google verification remains open |
 | `ai.complete` | Model, prompt, and maximum token budget. `openai_compatible` contains JSON origin, optional path and optional API key. Keyed requests require HTTPS. Local compatible providers can run without a paid service |
 
 The provider adapters use the official protocol references for [Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/), [Discord](https://docs.discord.com/developers/resources/webhook#execute-webhook), and [Telegram](https://core.telegram.org/bots/api#sendmessage). The PDF and MySQL dependencies are pinned in the lockfile. Their distribution notices are available from [pypdf](https://github.com/py-pdf/pypdf/blob/main/LICENSE), [ReportLab](https://pypi.org/project/reportlab/), and [PyMySQL](https://github.com/PyMySQL/PyMySQL/blob/main/LICENSE).

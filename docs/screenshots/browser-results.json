@@ -1,0 +1,28 @@
+{
+  "journeys": [
+    "Desktop sign-in, invitation-based account creation, viewer permissions and new workspace",
+    "Guided CSV upload → execution → exact download (6 actions; 4554 ms from Run to displayed success)",
+    "Technical workflow creation with node library, undo/redo, accessible connection and saved execution",
+    "Timezone-aware schedule publication and upcoming-run display",
+    "Credential creation without secret disclosure and template credential discovery",
+    "PDF extraction and scanned invoice execution with built-in samples",
+    "Guided PDF artifact generation",
+    "Direct OCR of a chosen scanned file",
+    "Malformed CSV fails with step-level recovery guidance",
+    "Workspace switch clears tenant-specific page data",
+    "Workspace owner updates a member's role",
+    "Scoped API key issued once and revoked from Settings",
+    "Laptop, tablet and phone widths without document overflow; phone runs a template",
+    "Keyboard-only skip link, command dialog, page search and navigation",
+    "Axe WCAG A/AA checks on seven authenticated routes"
+  ],
+  "workflowMs": 4554,
+  "csvInteractions": 6,
+  "overviewPerformance": {
+    "domInteractiveMs": 103,
+    "loadMs": 245,
+    "observedLcpMs": 480,
+    "observedLayoutShift": 0.03657190258897603,
+    "sameOriginScriptTransferBytes": 169001
+  }
+}

@@ -4,8 +4,8 @@
 
 | Area | Existing functionality retained | Added in this milestone | Remaining limits |
 | --- | --- | --- | --- |
-| Files | Bounded base64 CSV, XLSX and PDF connectors with typed outputs | Workspace upload, inventory, authenticated download, deletion, expiration and file IDs. Writers can save outputs without including the artifact bytes in execution results | PostgreSQL storage for small files. Larger files need streamed upload and a separate storage design |
-| Documents | PDF text extraction and plain-text generation | PDF page selection, optional text requirement, page numbering and optional isolated English OCR. Explicit invoice number and total parsing | No arbitrary invoice layout, multilingual recognition, full PDF editing or visual extraction. OCR output requires review before financial use |
+| Files | Bounded base64 CSV, XLSX and PDF connectors with typed outputs | Workspace upload, inventory, authenticated download, deletion, expiration and file IDs. Writers can save outputs without including the artifact bytes in execution results | Binary streaming and chunked PostgreSQL storage with configurable quotas |
+| Documents | PDF text extraction and plain-text generation | PDF page selection, optional text requirement, page numbering and optional isolated OCR with English and French language data. Explicit invoice number and total parsing | Arbitrary invoice layouts, complex script shaping, full PDF editing and visual extraction remain limited. OCR output requires review before financial use |
 | Tables | CSV and XLSX read/write with formula neutralization on export | Named XLSX sheets, header-aware append, exact filtering, projection, trimming, required values, typed conversions, and first-row deduplication | Append requires matching headers. No key joins, formula calculation or large-workbook mode |
 | Engine | Full-string typed references, bounded data-only iteration, DAG branching, versioned subworkflows, execution limits and retry policy | Numeric comparison operators and table operations through the existing connector interface | No arbitrary code, embedded string expressions or per-item side effects in iteration |
 | Providers | HTTP, SMTP, Slack, Discord, Telegram, PostgreSQL, MySQL, Google Sheets and an OpenAI-compatible connector | Google refresh-token exchange, SMTP attachments, bounded email extraction, and HTTP status probes | Live Google credentials, mailbox delivery wiring, provider-specific validation and end-to-end alert routing remain installation checks |
@@ -15,7 +15,7 @@
 
 Open **Files** from the workspace sidebar. Editors and higher roles can upload or delete CSV, XLSX, PDF, and EML files. Viewers can list and download. Select the displayed ID for workflow inputs. API clients use `POST /api/v1/files` with `{"filename":"report.csv","content":"<base64>"}`, `GET /api/v1/files` for metadata, and `GET` or `DELETE /api/v1/files/{id}`. Supply `X-Workspace-Id`. Cookie-authenticated mutations need the existing CSRF header. API keys need explicit `files:read` or `files:write` scopes in addition to the required workspace role.
 
-Each file is limited to 128 KiB and a workspace may hold up to 128 files. Files expire seven days after creation. The existing dispatcher cleans up expired records in batches of up to 100. References to expired or deleted files fail. API downloads use attachment disposition and disable caching. Files are stored in PostgreSQL, so protect the database volume and backups with the installation's encryption and access controls. Execution history can contain extracted text, table rows, or inlined data and retains those according to the execution retention policy.
+Browser uploads use the binary endpoint, which defaults to 10 MiB per file and a 128 MiB workspace quota. The legacy JSON route accepts files up to 128 KiB. New files expire after seven days by default. PostgreSQL backups include stored artifacts, while extracted content in executions follows execution retention. See [backend completion](BACKEND_COMPLETION.md) for limits, API contracts and deployment considerations.
 
 | Connector | Workflow parameters and result |
 | --- | --- |
@@ -34,7 +34,7 @@ For inbound automation, an operator-owned mail gateway can forward a bounded raw
 
 ## Try the new flows
 
-1. Back up the database before upgrading, then follow the [upgrade runbook](OPERATIONS.md#upgrade-and-roll-back). The migration head is `20261210_files`. Restart API, Beat and worker from the same revision.
+1. Back up the database before upgrading, then follow the [upgrade runbook](OPERATIONS.md#upgrade-and-roll-back). The migration head is `20261211_file_chunks`. Restart API, Beat and worker from the same revision.
 2. In an authenticated workspace, upload a file named `customers.csv` using **Files**. Use the sample below and copy the file ID.
 
    ```csv
@@ -67,7 +67,7 @@ export HTTP_PRIVATE_ORIGINS='["http://ocr:8090"]'
 docker compose -f compose.production.yaml --profile ocr up -d --build --wait
 ```
 
-Only the worker and OCR service join the internal documents network. The OCR service publishes no ports and mounts no application secrets. It processes one request at a time under a four-second rendering and recognition budget, a 1,600-pixel longest image side, and container CPU, memory and temporary storage limits. The optional image includes Poppler and Tesseract with English language data. Include this image in the advisory, notice and source-obligation review if it is part of a customer distribution. [Alpine Tesseract English package](https://pkgs.alpinelinux.org/package/v3.24/community/x86_64/tesseract-ocr-data-eng)
+Only the worker and OCR service join the internal documents network. The OCR service publishes no ports and mounts no application secrets. It processes one request at a time under a 20-second rendering and recognition budget, a 1,600-pixel longest image side, and container CPU, memory and temporary storage limits. The optional image includes Poppler and Tesseract with English and French language data. Include this image in the advisory, notice and source-obligation review if it is part of a customer distribution. [Alpine Tesseract English package](https://pkgs.alpinelinux.org/package/v3.24/community/x86_64/tesseract-ocr-data-eng)
 
 ## Template catalog
 

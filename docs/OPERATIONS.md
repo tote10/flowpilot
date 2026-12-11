@@ -1,5 +1,7 @@
 # Self-hosting FlowPilot
 
+See [backend completion](BACKEND_COMPLETION.md#files-and-document-processing) for file storage, upload limits, and temporary storage sizing. The database backup includes the file and file chunk tables.
+
 The production Compose configuration runs PostgreSQL, Redis, Alembic, FastAPI, Celery, the scheduler, Next.js, and Caddy. Only the proxy publishes ports. The API, worker, and frontend run as unprivileged users. Use a dedicated server and set DNS to it before requesting public TLS. For localhost, Caddy uses its internal CA. Add that CA to the client trust store when using localhost.
 
 ## Install
