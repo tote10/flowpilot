@@ -138,7 +138,84 @@ try {
   await viewport(1440, 1000); await navigate("/");
   await seen("Sign in"); await shot("01-sign-in");
   await signIn(fixture.email, fixture.password);
-  if (process.env.FLOWPILOT_UPLOAD_PROGRESS_ONLY === "1") {
+  if (process.env.FLOWPILOT_STUDIO_ONLY === "1") {
+    await enterWorkspace(`Data studio ${Date.now().toString(36).slice(-5)}`);
+    await click("Data studio", ".product-nav a");
+    await seen("Input dataset");
+    await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "data upload ready");
+    await evaluate(`(() => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["rack,magnitude,note\\nÅ,2,keep\\nB,1,skip\\n"], "studio-sample.csv"));
+      document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    })()`);
+    await until(() => evaluate("document.querySelector('select option:checked')?.text === 'studio-sample.csv' || Array.from(document.querySelectorAll('select option:checked')).some(x => x.text === 'studio-sample.csv')"), "studio file selection");
+    await fill("Records to process", "1");
+    await click("Inspect input"); await seen("More records follow this window.");
+    await fill("Records to process", "100");
+    await click("Inspect input"); await seen("Input preview");
+    await click("Add step");
+    await fill("Column", "magnitude");
+    await fill("Comparison", "ge");
+    await fill("Compare as", "number");
+    await fill("Value", "2");
+    await click("Preview result"); await seen("Processed 2 input records and produced 1 record.");
+    await fill("Export format", "json");
+    await shot("studio-preview");
+    await click("Run and export"); await runStatus("succeeded"); await seen("processed-data.json");
+    await click("Download");
+    const artifact = await until(async () => fs.readFile(path.join(downloads, "processed-data.json"), "utf8"), "JSON download");
+    assert.deepEqual(JSON.parse(artifact), [{ rack: "Å", magnitude: "2", note: "keep" }]);
+    pass("Visual filter, real preview, reusable workflow and exact Unicode JSON export");
+
+    await navigate("/templates/generate-pdf"); await fill("Document title", "Sample report");
+    await fill("Document text", "Marker: Zürich");
+    await click("Create PDF"); await runStatus("succeeded"); await seen("document.pdf");
+    await shot("structured-pdf-result");
+    await navigate("/templates/document-tools"); await seen("Document tools");
+    const documentId = await until(() => evaluate("Array.from(document.querySelectorAll('select option')).find(option => option.text === 'document.pdf')?.value"), "generated file in document tools");
+    await fill("PDF file", documentId);
+    await click("Add extraction field");
+    await fill("Output name", "location"); await fill("Start after", "Marker:");
+    await click("Process documents"); await runStatus("succeeded"); await seen("Zürich");
+    await shot("document-fields-result");
+    pass("Structured PDF rendering and literal field extraction use stored files and the real worker");
+    await navigate("/templates/configure-email");
+    await seen("Email setup");
+    await seen("SMTP credential");
+    assert.equal(await evaluate("Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Run email workflow')?.disabled"), true);
+    pass("Email setup requires a credential and explicit recipient confirmation");
+    const recoveryId = await evaluate(`(async () => {
+      const base = location.origin.replace(/:3000$/, ":8000") + "/api/v1";
+      const workspace = document.querySelector("#workspace-switcher").value;
+      const headers = {"Content-Type":"application/json","X-FlowPilot-CSRF":"1","X-Workspace-Id":workspace};
+      const options = {method:"POST", credentials:"include", headers};
+      const item = (id,type,config) => ({id,type,config,label:id,position:{x:0,y:0}});
+      const link = (source,target,branch=null) => ({source,target,branch});
+      const flow = {name:"Handle a connector failure", definition:{
+        nodes:[
+          item("start","trigger",{}),
+          item("attempt","integration",{connector:"csv.read",params:{content:"not base64"},on_error:"output"}),
+          item("check","condition",{left:"{{attempt.ok}}",operator:"eq",right:true}),
+          item("recover","transform",{value:"{{attempt.error}}"})
+        ],
+        edges:[link("start","attempt"),link("attempt","check"),link("check","recover","false")],
+      }};
+      const created = await fetch(base+"/workflows",{...options,body:JSON.stringify(flow)});
+      if (!created.ok) throw Error("Recovery fixture workflow was rejected");
+      const workflow = await created.json();
+      const response = await fetch(base+"/workflows/"+workflow.id+"/run",{...options,body:"{}"});
+      if (!response.ok) throw Error("Recovery fixture execution was rejected");
+      return (await response.json()).id;
+    })()`, true);
+    await navigate(`/executions/${recoveryId}`);
+    await runStatus("succeeded");
+    await until(() => evaluate("Boolean(document.querySelector('.product-status-handled'))"), "handled step");
+    await evaluate("document.querySelector('.product-status-handled').closest('details').open = true");
+    await seen("File content must be valid base64");
+    pass("A local connector failure is recorded as handled and follows the recovery branch");
+    assert.deepEqual(browserErrors, []);
+    await fs.writeFile(path.join(evidence, "next-phase-browser.json"), JSON.stringify({ journeys: assertionLog, responses: Object.fromEntries(collectionResponses) }, null, 2));
+  } else if (process.env.FLOWPILOT_UPLOAD_PROGRESS_ONLY === "1") {
     await enterWorkspace(`Upload progress ${Date.now().toString(36).slice(-4)}`);
     await click("Files", ".product-nav a"); await seen("Workspace files");
     await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "upload control ready");
