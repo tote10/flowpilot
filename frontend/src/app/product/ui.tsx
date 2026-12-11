@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowRight, CircleAlert, LoaderCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { ApiError } from "../workflows/api";
 
 export function Heading({ title, description, actions }: { title: string; description: string; actions?: ReactNode }) {
   return <header className="product-heading"><div><h1>{title}</h1><p>{description}</p></div>{actions && <div className="inline-actions">{actions}</div>}</header>;
@@ -22,7 +23,21 @@ export function Load({ children = "Loading…" }: { children?: ReactNode }) {
 
 export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
   if (!error) return null;
-  return <div className="notice failure product-error" role="alert"><CircleAlert size={17} /><span>{error instanceof Error ? error.message : String(error)}</span>{retry && <button className="button secondary" onClick={retry}>Try again</button>}</div>;
+  const detail = error instanceof Error ? error.message : String(error);
+  const message = error instanceof ApiError ? ({
+    403: "Your workspace role does not allow this action.",
+    404: "This item is unavailable. Refresh the page or verify that you are in the correct workspace.",
+    409: "This item changed. Refresh it before trying again.",
+    413: "The file exceeds the upload limit.",
+    422: "FlowPilot could not use these values. Review the fields and try again.",
+    429: "Too many requests. Wait briefly and try again.",
+    503: "A required service is temporarily unavailable.",
+  } as Record<number, string>)[error.status] : undefined;
+  const configuration = detail === "Configure the installation credential encryption key" ? "The installation needs a credential encryption key. Ask your administrator to configure it before saving this credential." : undefined;
+  const primary = error instanceof ApiError && error.contractMismatch
+    ? "This page needs a newer FlowPilot API. Ask your administrator to update the local backend and reload."
+    : configuration ?? message ?? detail;
+  return <div className="notice failure product-error" role="alert"><CircleAlert size={17} /><div><span>{primary}</span>{primary !== detail && <details><summary>Technical details</summary><div>{detail}</div></details>}</div>{retry && <button className="button secondary" onClick={retry}>Try again</button>}</div>;
 }
 
 export function Status({ value }: { value: string }) {

@@ -7,10 +7,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
-const source = readFileSync(new URL("../src/app/product/ui.tsx", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const ui = { exports: {} };
-new Function("module", "exports", "require", compiled)(ui, ui.exports, require);
+function load(relative, resolve = require) {
+  const source = readFileSync(new URL(relative, import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, { fileName: relative, compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const result = { exports: {} };
+  new Function("module", "exports", "require", compiled)(result, result.exports, resolve);
+  return result.exports;
+}
+const api = load("../src/app/workflows/api.ts");
+const ui = { exports: load("../src/app/product/ui.tsx", (name) => name === "../workflows/api" ? api : require(name)) };
 const { Failure, Pages, State, Status, elapsed, formatBytes } = ui.exports;
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
@@ -40,4 +45,21 @@ test("dashboard file and execution units distinguish missing data and small valu
   assert.equal(elapsed(null, null), "—");
   assert.equal(elapsed("2026-12-11T09:00:00.000Z", "2026-12-11T09:00:00.400Z"), "400 ms");
   assert.equal(elapsed("2026-12-11T09:00:00.000Z", "2026-12-11T09:01:41.000Z"), "1m 41s");
+});
+
+
+test("old API collection responses are diagnosed without masking missing records", async (context) => {
+  const response = context.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Not Found" }, { status: 404 }));
+  for (const path of ["/workspaces/workspace-id/stats", "/templates", "/files", "/files/limits", "/executions?limit=15", "/schedules"]) {
+    await assert.rejects(api.request(path), { contractMismatch: true });
+  }
+  await assert.rejects(api.request("/files/missing"), { contractMismatch: false });
+  response.mock.mockImplementation(async () => Response.json({ detail: [{ loc: ["path", "workflow_id"], msg: "Input should be a valid UUID, invalid character: found 's' at 0", type: "uuid_parsing" }] }, { status: 422 }));
+  await assert.rejects(api.request("/workflows/summaries"), (error) => {
+    const markup = render(Failure, { error });
+    assert.equal(error.contractMismatch, true);
+    assert.match(markup, /needs a newer FlowPilot API/);
+    assert.match(markup, /<details>.*Technical details.*valid UUID/);
+    return true;
+  });
 });

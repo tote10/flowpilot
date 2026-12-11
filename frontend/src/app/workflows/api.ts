@@ -64,7 +64,7 @@ export const baseUrl = (process.env.NEXT_PUBLIC_FLOWPILOT_API_URL || "http://loc
   .replace(/\/$/, "");
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly contractMismatch = false) { super(message); }
 }
 
 export async function requestResponse(path: string, method = "GET", payload?: unknown, extraHeaders?: HeadersInit): Promise<Response> {
@@ -92,14 +92,21 @@ export async function requestResponse(path: string, method = "GET", payload?: un
     }
     const failure = await response.json().catch(() => null);
     const detail: unknown = failure?.detail;
-    if (typeof detail === "string") throw new ApiError(response.status, detail);
+    const route = path.split("?")[0];
+    const expectedCollection = method === "GET" && /^(?:\/(?:workflows\/summaries|templates|files(?:\/limits)?|executions|schedules)|\/workspaces\/[^/]+\/stats)$/.test(route);
+    const contractMismatch = expectedCollection && (
+      response.status === 404 && detail === "Not Found"
+      || route === "/workflows/summaries" && response.status === 422 && Array.isArray(detail)
+      && detail.some((item) => item?.type === "uuid_parsing" && Array.isArray(item?.loc) && item.loc.join(".") === "path.workflow_id")
+    );
+    if (typeof detail === "string") throw new ApiError(response.status, detail, contractMismatch);
     if (Array.isArray(detail)) {
       const messages = detail.flatMap((item) => {
         if (typeof item?.msg !== "string") return [];
         const location = Array.isArray(item?.loc) ? item.loc.slice(1).join(".") : "";
         return location ? `${location}: ${item.msg}` : item.msg;
       });
-      if (messages.length) throw new ApiError(response.status, messages.join("\n"));
+      if (messages.length) throw new ApiError(response.status, messages.join("\n"), contractMismatch);
     }
     throw new ApiError(response.status, `The FlowPilot API returned HTTP ${response.status}.`);
   }
