@@ -53,6 +53,7 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
   const members = useQuery({ queryKey: ["members", workspace.id], queryFn: () => accountApi.members(workspace.id) });
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InviteRole>("editor");
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
@@ -73,6 +74,7 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
     await perform(async () => {
       setInvitation(await accountApi.invite(workspace.id, email.trim(), role));
       setEmail("");
+      setInviteOpen(false);
     });
   }
 
@@ -80,12 +82,13 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
   if (invitation && invitationUrl) invitationUrl.searchParams.set("invite", invitation.token);
 
   const content = <>
-      <p className="muted">{workspace.name}</p>
-      <form className="member-invite" onSubmit={invite}>
+      <div className="member-tools"><div><h2>Workspace members</h2><p className="muted">{members.data ? `${members.data.length} with access` : workspace.name}</p></div><button className="button primary" onClick={() => setInviteOpen(true)}><UserRoundPlus size={15} /> Invite member</button></div>
+      {inviteOpen && <WorkspaceDialog title="Invite a member" onClose={() => setInviteOpen(false)}><form className="member-invite" onSubmit={invite}>
         <label className="field">Email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy} /></label>
         <label className="field">Role<select value={role} onChange={(event) => setRole(event.target.value as InviteRole)} disabled={busy}><RoleOptions includeAdmin={owner} /></select></label>
-        <button className="button primary" disabled={busy}><UserRoundPlus size={15} /> Invite</button>
+        <button className="button primary" disabled={busy}><UserRoundPlus size={15} /> Invite</button>{error && <p className="notice failure" role="alert">{error}</p>}
       </form>
+      </WorkspaceDialog>}
       {invitationUrl && invitation && (
         <div className="notice info invitation-result">
           <label className="field">Invitation link<input readOnly value={invitationUrl.toString()} onFocus={(event) => event.target.select()} /></label>
@@ -103,7 +106,7 @@ export function WorkspaceMembers({ workspace, onClose }: { workspace: Workspace;
           }}>Revoke invitation</button>
         </div>
       )}
-      {error && <p className="notice failure" role="alert">{error}</p>}
+      {error && !inviteOpen && <p className="notice failure" role="alert">{error}</p>}
       {feedback && <p className="notice info" role="status">{feedback}</p>}
       {members.isPending && <p role="status">Loading members…</p>}
       {members.isError && <p className="notice failure" role="alert">{members.error.message}</p>}
