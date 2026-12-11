@@ -1,4 +1,5 @@
 import logging
+from asyncio import Semaphore
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             redis_client = create_redis_client(settings)
             stack.push_async_callback(run_in_threadpool, redis_client.close)
             app.state.engine = engine
+            app.state.file_upload_slots = Semaphore(settings.file_upload_concurrency)
             app.state.session_factory = sessionmaker(bind=engine)
             app.state.redis = redis_client
             logger.info("application_started")
@@ -111,10 +113,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "workspaces",
                     "files",
                     "connectors",
+                    "schedules",
+                    "templates",
                     "webhooks",
                 }:
                     security = [{"FlowPilotSession": []}]
-                    if resource in {"workflows", "executions", "files"}:
+                    if resource in {"workflows", "executions", "files", "schedules"}:
                         security.append({"FlowPilotApiKey": []})
                     elif resource == "webhooks":
                         security = [{"WebhookToken": []}, {"WebhookSignature": []}]

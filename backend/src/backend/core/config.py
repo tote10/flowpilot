@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     http_allowed_origins: list[str] = Field(default_factory=list)
     http_private_origins: list[str] = Field(default_factory=list)
+    file_max_bytes: int = Field(default=10 * 1024**2, ge=1, le=32 * 1024**2)
+    file_workspace_bytes: int = Field(default=128 * 1024**2, ge=1, le=1024**3)
+    file_upload_concurrency: int = Field(default=4, ge=1, le=16)
+    file_retention_days: int = Field(default=7, ge=1, le=90)
+    pdf_font_path: str | None = None
+    template_root: Path = ROOT_ENV_FILE.parent / "examples"
     ocr_endpoint: str | None = None
     bootstrap_token: SecretStr | None = None
     metrics_token: SecretStr | None = None

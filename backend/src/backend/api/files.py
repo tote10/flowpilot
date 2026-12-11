@@ -1,11 +1,16 @@
+from asyncio import timeout
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from tempfile import SpooledTemporaryFile
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from starlette.concurrency import run_in_threadpool
 
 from backend.api.access import (
     Access,
@@ -18,9 +23,17 @@ from backend.api.access import (
 )
 from backend.engine.executor import NodeError
 from backend.integrations.tabular import MAX_BASE64, decode
-from backend.models.files import WorkspaceFile
+from backend.models.files import WorkspaceFile, WorkspaceFileChunk
 from backend.schemas.workflows import StrictModel
-from backend.services.files import FILE_LIMIT, find_file, store_file
+from backend.services.files import (
+    FILE_CHUNK_BYTES,
+    FILE_LIMIT,
+    file_chunks,
+    find_file,
+    store_file,
+    store_upload,
+    validate_filename,
+)
 
 router = APIRouter(prefix="/files", tags=["files"])
 Authenticated = Annotated[Principal, Depends(authenticate)]
@@ -59,7 +72,12 @@ class FileView(StrictModel):
 
 
 @router.get("", response_model=list[FileView])
-def list_files(db: Database, access: Read) -> list[WorkspaceFile]:
+def list_files(
+    db: Database,
+    access: Read,
+    limit: Annotated[int, Query(ge=1, le=128)] = FILE_LIMIT,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[WorkspaceFile]:
     return list(
         db.scalars(
             select(WorkspaceFile)
@@ -68,16 +86,23 @@ def list_files(db: Database, access: Read) -> list[WorkspaceFile]:
                 WorkspaceFile.expires_at > datetime.now(UTC),
             )
             .order_by(WorkspaceFile.created_at.desc(), WorkspaceFile.id)
-            .limit(FILE_LIMIT)
+            .limit(limit)
+            .offset(offset)
         )
     )
 
 
 @router.post("", response_model=FileView, status_code=201)
-def upload_file(upload: Upload, db: Database, access: Write) -> FileView:
+def upload_file(
+    upload: Upload, db: Database, access: Write, request: Request
+) -> FileView:
     try:
         item = store_file(
-            db, access.workspace_id, upload.filename, decode(upload.content)
+            db,
+            access.workspace_id,
+            upload.filename,
+            decode(upload.content),
+            request.app.state.settings,
         )
     except NodeError as exc:
         raise HTTPException(422, str(exc)) from None
@@ -87,27 +112,138 @@ def upload_file(upload: Upload, db: Database, access: Write) -> FileView:
     return view
 
 
-@router.get("/{file_id}", response_class=Response)
-def download_file(file_id: UUID, db: Database, access: Read) -> Response:
-    item = find_file(db, access.workspace_id, file_id, load_content=True)
+@router.get("/limits")
+def file_limits(request: Request, _access: Read) -> dict[str, int]:
+    settings = request.app.state.settings
+    return {
+        "max_bytes": settings.file_max_bytes,
+        "workspace_bytes": settings.file_workspace_bytes,
+        "workspace_files": FILE_LIMIT,
+        "retention_days": settings.file_retention_days,
+    }
+
+
+@router.post(
+    "/raw",
+    response_model=FileView,
+    status_code=201,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                },
+            },
+        }
+    },
+)
+async def upload_binary(
+    request: Request,
+    db: Database,
+    access: Write,
+    filename: Annotated[str, Query(min_length=1, max_length=120)],
+) -> FileView:
+    settings = request.app.state.settings
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "Use application/octet-stream for binary uploads")
+    if request.headers.get("content-encoding", "identity").lower() != "identity":
+        raise HTTPException(415, "Compressed request bodies are unsupported")
+    try:
+        media_type = validate_filename(filename)
+    except NodeError as exc:
+        raise HTTPException(422, str(exc)) from None
+    length = request.headers.get("content-length")
+    if length is not None and (
+        not length.isascii() or not length.isdecimal() or len(length) > 10
+    ):
+        raise HTTPException(400, "Invalid Content-Length")
+    if length is not None and int(length) > settings.file_max_bytes:
+        raise HTTPException(413, "File exceeds the installation upload limit")
+    await run_in_threadpool(db.commit)
+    try:
+        async with timeout(60), request.app.state.file_upload_slots:
+            return await receive_upload(request, db, access, filename, media_type)
+    except TimeoutError:
+        raise HTTPException(408, "File upload timed out") from None
+
+
+async def receive_upload(
+    request: Request,
+    db: Database,
+    access: Access,
+    filename: str,
+    media_type: str,
+) -> FileView:
+    settings = request.app.state.settings
+    size = 0
+    with SpooledTemporaryFile(max_size=FILE_CHUNK_BYTES) as stream:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > settings.file_max_bytes:
+                raise HTTPException(413, "File exceeds the installation upload limit")
+            await run_in_threadpool(stream.write, chunk)
+
+        def persist() -> FileView:
+            stream.seek(0)
+            prefix = stream.read(8)
+            stream.seek(0)
+            if (
+                media_type == "application/pdf" and not prefix.startswith(b"%PDF-")
+            ) or (
+                filename.lower().endswith(".xlsx")
+                and not prefix.startswith(b"PK\x03\x04")
+            ):
+                raise HTTPException(422, "File signature does not match its extension")
+            try:
+                item = store_upload(
+                    db, access.workspace_id, filename, size, stream, settings
+                )
+            except NodeError as exc:
+                raise HTTPException(422, str(exc)) from None
+            audit(db, "file.uploaded", access.principal, access.workspace_id, item.id)
+            result = FileView.model_validate(item)
+            db.commit()
+            return result
+
+        return await run_in_threadpool(persist)
+
+
+@router.get("/{file_id}/metadata", response_model=FileView)
+def file_metadata(file_id: UUID, db: Database, access: Read) -> WorkspaceFile:
+    item = find_file(db, access.workspace_id, file_id)
     if item is None:
         raise HTTPException(404, "File not found")
-    return Response(
-        item.content,
+    return item
+
+
+@router.get("/{file_id}", response_class=Response)
+def download_file(file_id: UUID, db: Database, access: Read) -> Response:
+    item = find_file(db, access.workspace_id, file_id, lock="read")
+    if item is None:
+        raise HTTPException(404, "File not found")
+
+    def stream() -> Iterator[bytes]:
+        yield from file_chunks(db, item)
+
+    return StreamingResponse(
+        stream(),
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(item.filename, safe='')}",
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
+            "Content-Length": str(item.size),
         },
     )
 
 
 @router.delete("/{file_id}", status_code=204)
 def delete_file(file_id: UUID, db: Database, access: Write) -> Response:
-    item = find_file(db, access.workspace_id, file_id)
+    item = find_file(db, access.workspace_id, file_id, lock="write")
     if item is None:
         raise HTTPException(404, "File not found")
+    db.execute(delete(WorkspaceFileChunk).where(WorkspaceFileChunk.file_id == item.id))
     db.delete(item)
     audit(db, "file.deleted", access.principal, access.workspace_id, file_id)
     db.commit()

@@ -12,6 +12,9 @@ class BodyLimit:
         if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
             await self.app(scope, receive, send)
             return
+        if scope["method"] == "POST" and scope["path"] == "/api/v1/files/raw":
+            await self.app(scope, receive, send)
+            return
         chunks = bytearray()
         while True:
             message = await receive()
