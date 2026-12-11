@@ -13,9 +13,10 @@ export type Template = {
 };
 export type TemplateDetail = Template & { workflow: WorkflowDraft };
 export type Schema = {
-  type?: string; title?: string; description?: string; enum?: Json[]; default?: Json;
+  type?: string; title?: string; description?: string; enum?: Json[]; default?: Json; const?: Json;
+  $ref?: string; $defs?: Record<string, Schema>; oneOf?: Schema[];
   properties?: Record<string, Schema>; required?: string[]; anyOf?: Schema[]; items?: Schema;
-  minLength?: number; maxLength?: number; minimum?: number; maximum?: number; format?: string;
+  minLength?: number; maxLength?: number; maxItems?: number; minimum?: number; maximum?: number; format?: string;
 };
 export type Connector = { key: string; credential_kind: string | null; config_schema: Schema; output_schema: Schema };
 export type Credential = { id: string; name: string; kind: string; updated_at: string };
