@@ -289,7 +289,7 @@ export function WorkflowEditor({
             >
               <Background color="#cbd2d4" gap={21} size={1.3} variant={BackgroundVariant.Dots} />
               <Controls showInteractive={false} />
-              <MiniMap pannable zoomable nodeColor="#a58cce" className="editor-minimap" />
+              <MiniMap pannable zoomable nodeColor="#6b9b81" className="editor-minimap" />
             </ReactFlow>
             <div className="board-footer">{nodes.length} {nodes.length === 1 ? "node" : "nodes"} · {edges.length} {edges.length === 1 ? "connection" : "connections"}</div>
           </div>
