@@ -22,6 +22,8 @@ const chrome = spawn(process.env.FLOWPILOT_CHROME ?? "google-chrome", [...flags,
 let chromeError;
 chrome.on("error", (error) => { chromeError = error; });
 const browserErrors = [];
+const collectionResponses = new Map();
+let pickerOpened;
 const assertionLog = [];
 let interactions = 0;
 const timeout = 30_000;
@@ -52,7 +54,7 @@ async function evaluate(expression, awaitPromise = false) {
   return result.result.value;
 }
 const quote = JSON.stringify;
-const textTarget = (selector, text) => `[...document.querySelectorAll(${quote(selector)})].find(el => el.getClientRects().length && el.textContent.trim() === ${quote(text)})`;
+const textTarget = (selector, text) => `[...(Array.from(document.querySelectorAll("dialog[open]")).at(-1) ?? document).querySelectorAll(${quote(selector)})].find(el => el.getClientRects().length && el.textContent.trim() === ${quote(text)})`;
 const labelTarget = (text) => `[...document.querySelectorAll("label")].find(el => el.textContent.trim().startsWith(${quote(text)}))?.control`;
 const seen = (text) => until(() => evaluate(`document.body.innerText.includes(${quote(text)})`), text);
 async function click(text, selector = "button, a, summary") {
@@ -116,26 +118,56 @@ try {
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   socket.onmessage = ({ data }) => {
     const result = JSON.parse(data);
+    if (result.method === "Page.fileChooserOpened") pickerOpened = result.params.backendNodeId;
+    if (result.method === "Network.responseReceived") {
+      const url = new URL(result.params.response.url);
+      if (/^\/api\/v1\/(?:workflows\/summaries|templates|files(?:\/limits|\/raw)?|executions|schedules|workspaces\/[^/]+\/stats)$/.test(url.pathname)) {
+        const route = url.pathname.replace(/(workspaces\/)[^/]+/, "$1{id}");
+        const key = `${url.origin}${route}`;
+        collectionResponses.set(key, [...new Set([...(collectionResponses.get(key) ?? []), result.params.response.status])]);
+      }
+    }
     if (result.method === "Runtime.exceptionThrown") browserErrors.push(result.params.exceptionDetails.text);
     const waiter = pending.get(result.id);
     if (!waiter) return;
     pending.delete(result.id);
     if (result.error) waiter.reject(new Error(result.error.message)); else waiter.resolve(result.result);
   };
-  await call("Page.enable"); await call("Runtime.enable"); await call("DOM.enable");
+  await call("Page.enable"); await call("Runtime.enable"); await call("DOM.enable"); await call("Network.enable");
   await call("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   await viewport(1440, 1000); await navigate("/");
   await seen("Sign in"); await shot("01-sign-in");
   await signIn(fixture.email, fixture.password);
+  if (process.env.FLOWPILOT_UPLOAD_PROGRESS_ONLY === "1") {
+    await enterWorkspace(`Upload progress ${Date.now().toString(36).slice(-4)}`);
+    await click("Files", ".product-nav a"); await seen("Workspace files");
+    await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "upload control ready");
+    await call("Network.emulateNetworkConditions", { offline: false, latency: 35, downloadThroughput: -1, uploadThroughput: 256 * 1024 });
+    try {
+      await evaluate(`(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(["a,b\\n" + "1,2\\n".repeat(262144)], "upload-progress.csv"));
+        document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+      })()`);
+      const progress = await until(() => evaluate("(() => { const value = document.querySelector('progress')?.value;return value > 0 && value < 100 ? value : false; })()"), "intermediate XHR upload progress");
+      await shot("22-upload-progress");
+      await seen("Uploaded upload-progress.csv.");
+      await until(() => evaluate("Boolean(document.querySelector('.product-table tbody tr'))"), "stored file in workspace listing");
+      await fs.writeFile(path.join(evidence, "upload-progress.json"), JSON.stringify({ progress, response: Object.fromEntries(collectionResponses) }, null, 2));
+      pass(`Throttled local upload emitted real progress at ${progress}% and persisted in Files`);
+    } finally {
+      await call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    }
+  } else {
   const tag = Date.now().toString(36);
   const workspaceName = `Harbor Operations ${tag.slice(-4)}`;
   await enterWorkspace(workspaceName);
-  await seen("Your first run starts here");
+  await seen("Run your first automation"); await shot("20-overview-empty");
   const ownerWorkspace = await evaluate("document.querySelector('#workspace-switcher').value");
   await click("Team", ".product-nav a");
   const email = `operator-${tag}@example.test`;
   const password = `Synthetic-password-${tag}-2026!`;
-  await fill("Email", email); await fill("Role", "viewer"); await click("Invite");
+  await click("Invite member"); await fill("Email", email); await fill("Role", "viewer"); await click("Invite");
   const invitation = await until(() => evaluate(`${labelTarget("Invitation link")}?.value`), "generated invitation");
   await signOut();
   await navigate(invitation); await seen("Accept workspace invitation"); await fill("Password", password); await click("Accept invitation");
@@ -152,12 +184,30 @@ try {
   await click("Templates", ".product-nav a"); await seen("Template library");
   await until(() => evaluate("document.querySelectorAll('.template-card').length === 15"), "13 catalog templates and two document tasks");
   await shot("02-template-library");
+  if (process.env.FLOWPILOT_VERIFY_LOCAL_DETAILS === "1") {
+  const templatesOk = await evaluate(`(async () => {
+    const api = location.origin.replace(/:3000$/, ":8000") + "/api/v1";
+    const catalog = await fetch(api + "/templates", {credentials:"include"}).then(r => r.json());
+    const results = await Promise.all(catalog.map(async item => {
+      const response = await fetch(api + "/templates/" + item.id, {credentials:"include"});
+      return response.ok && !!(await response.json()).workflow;
+    }));
+    return catalog.length === 13 && results.every(Boolean);
+  })()`, true);
+  assert.equal(templatesOk, true);
+  pass("All 13 live template detail endpoints return a real workflow");
+  }
   await typeSelected('input[aria-label="Search templates"]', "customer csv"); await click("Clean a customer CSV", ".template-card h2");
   await seen("Set up this automation");
   await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "upload limits loaded");
-  const { root: { nodeId } } = await call("DOM.getDocument");
-  const fileInput = await until(async () => (await call("DOM.querySelector", { nodeId, selector: "input[type=file]" })).nodeId, "template upload input");
-  await call("DOM.setFileInputFiles", { nodeId: fileInput, files: [path.resolve("examples/samples/customers.csv")] });
+  await call("Page.setInterceptFileChooserDialog", { enabled: true });
+  await evaluate("document.querySelector('.upload-area button').scrollIntoView({block:'center'})");
+  const picker = await evaluate("(() => {const r=document.querySelector('.upload-area button').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+  await call("Input.dispatchMouseEvent", { ...picker, type: "mousePressed", button: "left", clickCount: 1 });
+  await call("Input.dispatchMouseEvent", { ...picker, type: "mouseReleased", button: "left", clickCount: 1 });
+  const backendNodeId = await until(() => pickerOpened, "native file chooser event");
+  await call("DOM.setFileInputFiles", { backendNodeId, files: [path.resolve("examples/samples/customers.csv")] });
+  await call("Page.setInterceptFileChooserDialog", { enabled: false });
   interactions += 1;
   await seen("Uploaded customers.csv."); await shot("03-guided-csv");
   const runStart = performance.now();
@@ -190,12 +240,22 @@ try {
   await click("Save & publish", "button");
   await until(() => evaluate("/^\\/workflows\\/[a-f0-9-]{36}$/.test(location.pathname)"), "saved workflow route");
   const built = await evaluate("location.pathname.split('/').at(-1)");
+  await typeSelected('input[aria-label="Workflow name"]', "Validate customer orders");
+  await click("Save draft");
+  await click("Publish draft");
+  await click("Version history");
+  await seen("Version 2");
+  await click("Version history");
   await click("Run"); await click("Start execution");
   await seen("Execution details");
   await until(() => evaluate("Boolean(document.querySelector('.run-details .status-succeeded'))"), "editor execution succeeded");
   pass("Technical workflow creation with node library, undo/redo, accessible connection and saved execution");
 
-  await navigate(`/schedules/${built}`);
+  await click("Schedules", ".product-nav a");
+  await click("Add schedule");
+  await typeSelected('input[aria-label="Find a workflow to schedule"]', "Validate customer orders");
+  await click("Validate customer orders", ".activity-row strong");
+  await until(() => evaluate(`location.pathname.endsWith(${quote(built)})`), "schedule route for chosen workflow");
   await seen("Edit schedule");
   await fill("Frequency", "cron");
   await fill("Time zone", "America/New_York");
@@ -222,20 +282,25 @@ try {
   await navigate("/templates/extract-document"); await seen("Set up this automation");
   await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected PDF sample");
   await click("Run automation"); await runStatus("succeeded");
-  await navigate("/templates/process-scanned-invoice"); await seen("Set up this automation");
-  await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected scanned sample");
+  await navigate("/templates/process-invoice"); await seen("Set up this automation");
+  await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected invoice sample");
   await click("Run automation"); await runStatus("succeeded");
-  pass("PDF extraction and scanned invoice execution with built-in samples");
+  pass("PDF text and invoice extraction with built-in samples");
+
+  if (process.env.FLOWPILOT_SKIP_OCR !== "1") {
+    await navigate("/templates/process-scanned-invoice"); await seen("Set up this automation");
+    await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected scanned sample");
+    await click("Run automation"); await runStatus("succeeded");
+    await navigate("/templates/scan-pdf"); await seen("Read scanned PDF text");
+    await until(() => evaluate("Array.from(document.querySelectorAll('select option')).some(option => option.text === 'scanned-invoice.pdf')"), "OCR file choice");
+    const scannedId = await evaluate("Array.from(document.querySelectorAll('select option')).find(option => option.text === 'scanned-invoice.pdf').value");
+    await fill("Choose a workspace file", scannedId); await click("Read page"); await runStatus("succeeded");
+    pass("Scanned invoice and direct OCR extraction");
+  }
 
   await navigate("/templates/generate-pdf"); await fill("Document title", "Customer report"); await fill("Document text", "Échéance à Montréal. Report ready."); await click("Create PDF"); await runStatus("succeeded");
   await seen("document.pdf");
   pass("Guided PDF artifact generation");
-  await navigate("/templates/scan-pdf"); await seen("Read scanned PDF text");
-  await until(() => evaluate("Array.from(document.querySelectorAll('select option')).some(option => option.text === 'scanned-invoice.pdf')"), "OCR file choice");
-  const scannedId = await evaluate("Array.from(document.querySelectorAll('select option')).find(option => option.text === 'scanned-invoice.pdf').value");
-  await fill("Choose a workspace file", scannedId); await click("Read page"); await runStatus("succeeded");
-  pass("Direct OCR of a chosen scanned file");
-
   await navigate("/templates/clean-csv"); await seen("Set up this automation");
   const malformed = path.join(scratch, "malformed.csv");
   await fs.writeFile(malformed, 'email,name,status\n"unclosed quote');
@@ -248,6 +313,16 @@ try {
 
   await navigate("/"); await seen("Workspace overview"); await seen("Upcoming schedules"); await shot("08-overview-desktop");
   await click("Files", ".product-nav a"); await seen("Workspace files"); await seen("clean-customers.csv"); await shot("09-files");
+  await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "file drop ready");
+  await evaluate(`(() => {const dataTransfer=new DataTransfer(); dataTransfer.items.add(new File(["a,b\\n1,2\\n"],"drag-drop.csv")); document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer}));})()`);
+  await seen("Uploaded drag-drop.csv.");
+  await typeSelected('input[aria-label="Search files"]', "drag-drop");
+  await seen("drag-drop.csv");
+  await until(() => evaluate("document.querySelectorAll('.product-table tbody tr').length === 1"), "filtered file row");
+  await click("Download");
+  assert.equal(await until(async () => (await fs.readFile(path.join(downloads, "drag-drop.csv"), "utf8")) || false, "downloaded dropped file"), "a,b\n1,2\n");
+  await typeSelected('input[aria-label="Search files"]', "");
+  pass("Files drop, search and byte-exact download in the active workspace");
   await chooseWorkspace(workspaceName);
   await click("Files", ".product-nav a"); await seen("No files yet");
   assert.equal(await evaluate("document.body.innerText.includes('clean-customers.csv')"), false);
@@ -263,15 +338,21 @@ try {
   await shot("17-team");
   pass("Workspace owner updates a member's role");
   await navigate("/integrations"); await seen("Integrations"); await seen("Local processing"); await shot("18-integrations");
-  await navigate("/settings"); await seen("Audit history");
+  await navigate("/settings"); await click("Audit history"); await seen("Workspace changes and security activity"); await click("API keys");
   await fill("Key name", "Rehearsal reporting key");
-  await click("workflows:read", "label.check-field");
+  await click("View workflows", "label.check-field");
   await click("Issue key"); await seen("Copy this key now");
   assert.ok(await evaluate(`${labelTarget("Copy this key now")}?.value.length > 24`));
   await click("Hide key");
   assert.equal(await evaluate(`Boolean(${labelTarget("Copy this key now")})`), false);
   await click("Revoke"); await until(() => evaluate("!Array.from(document.querySelectorAll('.member-list strong')).some(item => item.textContent === 'Rehearsal reporting key')"), "revoked API key");
   await shot("19-settings");
+  await click("Help & documentation");
+  await seen("Understand workflows and schedules");
+  await click("Troubleshoot a failed run", "summary");
+  await seen("Review executions");
+  await shot("21-help");
+  await evaluate("document.querySelector('dialog[open] [aria-label=\"Close dialog\"]').click()");
   pass("Scoped API key issued once and revoked from Settings");
 
   await navigate("/");
@@ -341,8 +422,15 @@ try {
   }
 
   assert.deepEqual(browserErrors, []);
+  for (const route of ["workflows/summaries", "templates", "files", "files/limits", "files/raw", "executions", "schedules", "workspaces/{id}/stats"]) {
+    const matches = [...collectionResponses].filter(([path]) => path.endsWith(`/api/v1/${route}`));
+    assert.ok(matches.length, `Browser never reached ${route}`);
+    assert.ok(matches.every(([, statuses]) => statuses.every((status) => [200, 201].includes(status))), JSON.stringify(matches));
+  }
+  await fs.writeFile(path.join(evidence, "network-status.json"), JSON.stringify(Object.fromEntries(collectionResponses), null, 2));
   await fs.writeFile(path.join(evidence, "browser-results.json"), JSON.stringify({ journeys: assertionLog, workflowMs, csvInteractions, overviewPerformance }, null, 2));
   console.log("Evidence saved to", evidence);
+  }
 } catch (error) {
   if (socket?.readyState === WebSocket.OPEN) {
     await shot("rehearsal-failure").catch(() => {});
