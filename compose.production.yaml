@@ -17,6 +17,10 @@ x-backend: &backend
     CORS_ORIGINS: '["${FLOWPILOT_ORIGIN:-https://localhost}"]'
     HTTP_ALLOWED_ORIGINS: '${HTTP_ALLOWED_ORIGINS:-[]}'
     HTTP_PRIVATE_ORIGINS: '${HTTP_PRIVATE_ORIGINS:-[]}'
+    FILE_MAX_BYTES: '${FILE_MAX_BYTES:-10485760}'
+    FILE_WORKSPACE_BYTES: '${FILE_WORKSPACE_BYTES:-134217728}'
+    FILE_UPLOAD_CONCURRENCY: '${FILE_UPLOAD_CONCURRENCY:-4}'
+    FILE_RETENTION_DAYS: '${FILE_RETENTION_DAYS:-7}'
     OCR_ENDPOINT: '${OCR_ENDPOINT:-}'
     RESET_FRONTEND_ORIGIN: '${FLOWPILOT_ORIGIN:-https://localhost}'
     SMTP_HOST: '${SMTP_HOST:-}'
@@ -98,7 +102,7 @@ services:
     <<: *backend
     restart: unless-stopped
     command: ["celery", "-A", "backend.workers.worker:app", "worker", "--concurrency=${FLOWPILOT_WORKER_CONCURRENCY:-2}", "--loglevel=INFO"]
-    stop_grace_period: 85s
+    stop_grace_period: 205s
     networks: [data, app, documents]
     depends_on:
       api:
@@ -130,7 +134,7 @@ services:
     networks: [documents]
     user: "1000:1000"
     read_only: true
-    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m"]
     mem_limit: 256m
     cpus: 1
     pids_limit: 32
