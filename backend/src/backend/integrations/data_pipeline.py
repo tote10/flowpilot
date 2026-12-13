@@ -151,13 +151,13 @@ def predicate(
 
     def rule_predicate(rule: Rule) -> Callable[[list[Cell]], bool]:
         index = header_index(header, rule.column)
-        expected = typed(rule.value, rule.type)
         comparison = rule.comparison
+        if comparison == "blank":
+            return lambda row: blank(row[index])
+        expected = typed(rule.value, rule.type)
 
         def match(row: list[Cell]) -> bool:
             current = typed(row[index], rule.type)
-            if comparison == "blank":
-                return blank(current)
             if comparison in {"eq", "ne"}:
                 equal = type(current) is type(expected) and eq(current, expected)
                 return equal if comparison == "eq" else not equal

@@ -96,6 +96,43 @@ def test_invalid_columns_and_numbers_identify_operation(context):
         )
 
 
+@pytest.mark.parametrize("previous_value", [None, "invalid date"])
+def test_blank_filter_ignores_previous_typed_comparison(
+    context: ConnectorContext, previous_value: str | None
+) -> None:
+    result = CONNECTORS["table.pipeline"].invoke(
+        {
+            "rows": [
+                ["due", "id"],
+                [None, 1],
+                ["", 2],
+                ["pending", 3],
+                ["2026-12-13", 4],
+                [False, 5],
+                [0, 6],
+            ],
+            "operations": [
+                {
+                    "operation": "filter",
+                    "condition": {
+                        "conditions": [
+                            {
+                                "column": "due",
+                                "comparison": "blank",
+                                "type": "date",
+                                "value": previous_value,
+                            }
+                        ]
+                    },
+                }
+            ],
+        },
+        context,
+    )
+    assert result["rows"] == [["due", "id"], [None, 1], ["", 2]]
+    assert (result["input_count"], result["output_count"]) == (6, 2)
+
+
 def test_flat_json_roundtrip_with_unicode_and_sparse_records(context):
     content = b64encode('[{"city":"Zürich","ok":true},{"count":3}]'.encode()).decode()
     rows = CONNECTORS["json.read"].invoke({"content": content}, context)["rows"]
