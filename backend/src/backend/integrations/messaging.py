@@ -131,7 +131,7 @@ def smtp_connection(context: ConnectorContext, message: EmailMessage | None) -> 
                 )
     except smtplib.SMTPAuthenticationError:
         raise NodeError(
-            "SMTP authentication failed. Check the username and app password."
+            "SMTP authentication failed. Check the username and password required by your relay."
         ) from None
     except smtplib.SMTPRecipientsRefused:
         raise NodeError(

@@ -5,6 +5,7 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'examples/**'
       - 'compose.production.yaml'
       - 'deploy/**'
       - '.github/workflows/backend-ci.yml'
@@ -12,6 +13,7 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'examples/**'
       - 'compose.production.yaml'
       - 'deploy/**'
       - '.github/workflows/backend-ci.yml'
@@ -74,6 +76,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test
       - run: npx next typegen
       - run: npx tsc --noEmit
       - run: npm run build
