@@ -203,6 +203,40 @@ def run_execution(
             )
         return state != "running"
 
+    last_progress = 0.0
+    last_phase = ""
+
+    def progress(phase: str, count: int, total: int | None) -> None:
+        nonlocal last_progress, last_phase
+        now = monotonic()
+        if phase == last_phase and now - last_progress < 0.5:
+            return
+        last_progress, last_phase = now, phase
+        status = Step(
+            node_id="dataset-progress",
+            status="running",
+            attempts=1,
+            output={"phase": phase, "records": count, "total": total},
+        )
+        with Session(bind) as update_session:
+            update_session.execute(
+                update(Execution)
+                .where(Execution.id == execution_id, Execution.status == "running")
+                .values(steps=[*steps, status.model_dump(mode="json")])
+            )
+            update_session.commit()
+
+    def before_stream_commit() -> None:
+        if (
+            session.scalar(
+                select(Execution.status)
+                .where(Execution.id == execution_id)
+                .with_for_update()
+            )
+            != "running"
+        ):
+            raise NodeError("Dataset processing was cancelled")
+
     remaining_steps = 200
 
     def consume_step() -> None:
@@ -256,6 +290,9 @@ def run_execution(
             ocr_endpoint=settings.ocr_endpoint if settings else None,
             settings=settings,
             binary_http=binary_http,
+            cancelled=is_cancelled,
+            progress=progress,
+            before_stream_commit=before_stream_commit,
         )
 
         def invoke_subworkflow(

@@ -9,6 +9,7 @@ from backend.integrations.pdf_tools import PDF_TOOLS
 from backend.integrations.provider_apis import PROVIDER_APIS
 from backend.integrations.sdk import Connector
 from backend.integrations.sql import SQL
+from backend.integrations.studio import STUDIO
 from backend.integrations.table_ops import TABLE_OPS
 from backend.integrations.tabular import TABULAR
 
@@ -16,6 +17,7 @@ CONNECTORS: dict[str, Connector[Any, Any]] = {
     **TABULAR,
     **TABLE_OPS,
     **DATA_PIPELINE,
+    **STUDIO,
     **MESSAGING,
     **MAIL_FILES,
     **PDF,

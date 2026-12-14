@@ -40,6 +40,9 @@ class ConnectorContext:
     pdf_font_path: str | None = None
     binary_http: Callable[[str, BinaryIO], JsonValue] | None = None
     smtp_tls_mode: SMTPMode = "implicit"
+    save_stream: Callable[[str, int, BinaryIO], StoredArtifact] | None = None
+    cancelled: Callable[[], bool] | None = None
+    progress: Callable[[str, int, int | None], None] | None = None
 
 
 @dataclass(frozen=True)

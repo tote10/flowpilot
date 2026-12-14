@@ -14,9 +14,16 @@ from backend.core.security import credential_context, decrypt
 from backend.engine.executor import NodeError
 from backend.integrations.registry import CONNECTORS
 from backend.integrations.sdk import ConnectorContext, StoredArtifact
+from backend.integrations.studio import EXPORT_BYTES
 from backend.models.security import Credential
 from backend.schemas.workflows import HttpConfig, IntegrationConfig
-from backend.services.files import FILE_CHUNK_BYTES, file_chunks, find_file, store_file
+from backend.services.files import (
+    FILE_CHUNK_BYTES,
+    file_chunks,
+    find_file,
+    store_file,
+    store_upload,
+)
 
 
 def get_credential(
@@ -75,6 +82,9 @@ def run_connector(
     ocr_endpoint: str | None,
     settings: Settings | None = None,
     binary_http: Callable[[str, BinaryIO], JsonValue] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+    progress: Callable[[str, int, int | None], None] | None = None,
+    before_stream_commit: Callable[[], None] | None = None,
 ) -> JsonValue:
     connector = CONNECTORS.get(config.connector)
     if connector is None:
@@ -107,6 +117,27 @@ def run_connector(
             size=item.size,
         )
 
+    def save_stream(filename: str, size: int, value: BinaryIO) -> StoredArtifact:
+        if not settings:
+            raise NodeError("Dataset export storage is unavailable")
+        item = store_upload(
+            db,
+            workspace_id,
+            filename,
+            size,
+            value,
+            settings,
+            generated_max_bytes=EXPORT_BYTES,
+        )
+        if before_stream_commit:
+            before_stream_commit()
+        return StoredArtifact(
+            file_id=item.id,
+            filename=item.filename,
+            media_type=item.media_type,
+            size=item.size,
+        )
+
     try:
         result = connector.invoke(
             params,
@@ -122,6 +153,9 @@ def run_connector(
                 authorized_http=authorized_http,
                 read_file=read_file,
                 save_file=save_file,
+                save_stream=save_stream,
+                cancelled=cancelled,
+                progress=progress,
                 form_http=form_http,
                 probe_http=probe_http,
                 ocr_endpoint=ocr_endpoint,

@@ -51,9 +51,12 @@ def allocate_file(
     settings: Settings | None,
     *,
     chunked: bool = False,
+    generated_max_bytes: int | None = None,
 ) -> WorkspaceFile:
     media_type = validate_filename(filename)
-    maximum = settings.file_max_bytes if settings else MAX_BYTES
+    maximum = generated_max_bytes or (
+        settings.file_max_bytes if settings else MAX_BYTES
+    )
     if not 0 < size <= maximum:
         raise NodeError(f"File must contain between 1 and {maximum} bytes")
     db.get(Workspace, workspace_id, with_for_update=True)
@@ -102,8 +105,19 @@ def store_upload(
     size: int,
     stream: BinaryIO,
     settings: Settings,
+    *,
+    generated_max_bytes: int | None = None,
 ) -> WorkspaceFile:
-    item = allocate_file(db, workspace_id, filename, size, b"", settings, chunked=True)
+    item = allocate_file(
+        db,
+        workspace_id,
+        filename,
+        size,
+        b"",
+        settings,
+        chunked=True,
+        generated_max_bytes=generated_max_bytes,
+    )
     for sequence, chunk in enumerate(iter(lambda: stream.read(FILE_CHUNK_BYTES), b"")):
         db.execute(
             insert(WorkspaceFileChunk).values(

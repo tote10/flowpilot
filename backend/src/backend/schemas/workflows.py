@@ -160,7 +160,7 @@ class RunRequest(StrictModel):
 
 class Step(StrictModel):
     node_id: NodeId
-    status: Literal["succeeded", "failed", "skipped", "handled"]
+    status: Literal["succeeded", "failed", "skipped", "handled", "running"]
     attempts: int
     output: JsonValue = None
     error: str | None = None

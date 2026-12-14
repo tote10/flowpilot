@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from math import isfinite
 from operator import add, eq, ge, gt, le, lt, mul, sub, truediv
 from typing import Annotated, Literal
@@ -31,7 +32,17 @@ class Rule(StrictModel):
     column: Column
     comparison: Literal["eq", "ne", "gt", "ge", "lt", "le", "contains", "blank"]
     value: Cell = None
-    type: Literal["raw", "text", "integer", "number", "boolean", "date"] = "raw"
+    type: Literal[
+        "raw",
+        "text",
+        "integer",
+        "number",
+        "boolean",
+        "date",
+        "timestamp",
+        "currency",
+        "percentage",
+    ] = "raw"
 
 
 class RuleGroup(StrictModel):
@@ -61,7 +72,16 @@ class EditOperation(StrictModel):
     value: Cell = None
     replacement: Cell = None
     normalization: Literal["trim", "lower", "upper", "collapse"] = "trim"
-    type: Literal["text", "integer", "number", "boolean", "date"] = "text"
+    type: Literal[
+        "text",
+        "integer",
+        "number",
+        "boolean",
+        "date",
+        "timestamp",
+        "currency",
+        "percentage",
+    ] = "text"
 
 
 class DeriveOperation(StrictModel):
@@ -84,6 +104,17 @@ class SortOperation(StrictModel):
     operation: Literal["sort"]
     column: Column
     descending: bool = False
+    type: Literal[
+        "raw",
+        "text",
+        "integer",
+        "number",
+        "boolean",
+        "date",
+        "timestamp",
+        "currency",
+        "percentage",
+    ] = "raw"
 
 
 class GroupOperation(StrictModel):
@@ -133,7 +164,27 @@ def typed(value: Cell, kind: str) -> Cell:
         if not isinstance(value, str):
             raise ValueError
         return date.fromisoformat(value).isoformat()
-    return convert(value, kind)
+    if kind == "timestamp":
+        if not isinstance(value, str):
+            raise ValueError
+        timestamp = datetime.fromisoformat(value)
+        return (
+            timestamp.replace(tzinfo=UTC)
+            if timestamp.tzinfo is None
+            else timestamp.astimezone(UTC)
+        ).isoformat()
+    if kind in {"currency", "percentage"} and isinstance(value, str):
+        stripped = value.strip()
+        if kind == "currency":
+            stripped = re.sub(r"^([+-]?)(?:[$€£¥]|[A-Z]{3}\s+)\s*", r"\1", stripped)
+        else:
+            stripped = stripped.removesuffix("%").strip()
+        if re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?", stripped):
+            stripped = stripped.replace(",", "")
+        if not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", stripped):
+            raise ValueError
+        return convert(stripped, "number")
+    return convert(value, "number" if kind in {"currency", "percentage"} else kind)
 
 
 def header_index(header: list[str], name: str) -> int:
@@ -295,7 +346,7 @@ def apply_operation(
     if isinstance(operation, SortOperation):
         return header, sorted(
             (row for row in rows if not blank(row[index])),
-            key=lambda row: row[index],
+            key=lambda row: typed(row[index], operation.type),
             reverse=operation.descending,
         ) + [row for row in rows if blank(row[index])]
     if isinstance(operation, SplitOperation):

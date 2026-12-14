@@ -2,6 +2,7 @@ from asyncio import timeout
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import PurePath
+from sqlite3 import Error as ScratchError
 from tempfile import SpooledTemporaryFile
 from time import monotonic
 from typing import Annotated
@@ -34,6 +35,8 @@ from backend.integrations.data_pipeline import (
     pipeline,
 )
 from backend.integrations.sdk import ConnectorContext
+from backend.integrations.studio import StudioPlan, preview_plan
+from backend.integrations.studio_source import StudioSource, profile
 from backend.integrations.tabular import (
     MAX_BASE64,
     Cell,
@@ -277,6 +280,41 @@ def delete_file(file_id: UUID, db: Database, access: Write) -> Response:
     audit(db, "file.deleted", access.principal, access.workspace_id, file_id)
     db.commit()
     return Response(status_code=204)
+
+
+def studio_context(request: Request, db: Database, access: Read) -> ConnectorContext:
+    throttle(request, "studio-inspection", str(access.principal.user_id), 60, 60)
+    return ConnectorContext(
+        deadline=monotonic() + 20,
+        open_file=lambda identifier: open_workspace_file(
+            db, access.workspace_id, identifier
+        ),
+    )
+
+
+@router.post("/studio/profile")
+def studio_profile(
+    config: StudioSource, request: Request, db: Database, access: Read
+) -> dict:
+    try:
+        return profile(config, studio_context(request, db, access))
+    except NodeError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.post("/studio/preview")
+def studio_preview(
+    config: StudioPlan, request: Request, db: Database, access: Read
+) -> dict:
+    try:
+        return preview_plan(config, studio_context(request, db, access))
+    except (ScratchError, OSError):
+        raise HTTPException(
+            422,
+            "The sample reached its processing limit. Use an advanced range or simplify the join.",
+        ) from None
+    except NodeError as error:
+        raise HTTPException(422, str(error)) from None
 
 
 class PreviewConfig(StrictModel):
