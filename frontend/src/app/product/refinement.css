@@ -148,3 +148,11 @@
 .document-sheet p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .product-status-handled, .status-handled { color: var(--amber); background: var(--amber-soft); }
 .workflow-card.node-execution-handled { border-color: var(--amber); }
+
+.studio-page .table-scroll { max-height: 22rem; }
+.studio-page .product-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.studio-page .product-table td { max-width: 26rem; overflow-wrap: anywhere; }
+.studio-page .studio-step { display: grid; gap: 10px; min-width: 0; }
+.studio-page .studio-step > .inline-actions:first-child { gap: 7px; }
+.studio-page summary { cursor: pointer; }
+.studio-page details[open] > summary { margin-bottom: 9px; }

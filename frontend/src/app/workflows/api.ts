@@ -45,7 +45,7 @@ export interface Execution {
   input: Json;
   steps: {
     node_id: string;
-    status: "succeeded" | "failed" | "skipped" | "handled";
+    status: "succeeded" | "failed" | "skipped" | "handled" | "running";
     attempts: number;
     output: Json;
     error: string | null;

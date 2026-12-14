@@ -164,23 +164,84 @@ try {
       document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
     })()`);
     await until(() => evaluate("document.querySelector('select option:checked')?.text === 'studio-sample.csv' || Array.from(document.querySelectorAll('select option:checked')).some(x => x.text === 'studio-sample.csv')"), "studio file selection");
-    await fill("Records to process", "1");
-    await click("Inspect input"); await seen("More records follow this window.");
-    await fill("Records to process", "100");
-    await click("Inspect input"); await seen("Input preview");
+    await seen("2 records · 3 columns"); await seen("Input preview");
     await click("Add step");
     await fill("Column", "magnitude");
-    await fill("Comparison", "ge");
     await fill("Compare as", "number");
+    await fill("Comparison", "ge");
     await fill("Value", "2");
-    await click("Preview result"); await seen("Processed 2 input records and produced 1 record.");
+    await click("Add step"); await fill("Operation", "calculate");
+    await fill("Left column", "magnitude"); await fill("Right column", "magnitude");
+    await fill("New column name", "doubled");
+    await click("Add step"); await fill("Operation", "sort"); await fill("Column", "doubled");
+    assert.ok(await evaluate("Array.from(document.querySelector('input[placeholder=\"Find a column\"]').list.options).some(option => option.value === 'doubled')"));
+    await evaluate("document.querySelector('button[aria-label=\"Move step 3 up\"]').click()"); await seen("Column “doubled” is unavailable at this step.");
+    await click("Undo");
+    await evaluate("document.querySelector('button[aria-label=\"Remove step 2\"]').click()"); await seen("Column “doubled” is unavailable at this step.");
+    await click("Undo");
+    await click("Preview result"); await seen("Preview used 2 input records and produced 1 sample result.");
     await fill("Export format", "json");
     await shot("studio-preview");
     await click("Run and export"); await runStatus("succeeded"); await seen("processed-data.json");
     await click("Download");
     const artifact = await until(async () => fs.readFile(path.join(downloads, "processed-data.json"), "utf8"), "JSON download");
-    assert.deepEqual(JSON.parse(artifact), [{ rack: "Å", magnitude: "2", note: "keep" }]);
-    pass("Visual filter, real preview, reusable workflow and exact Unicode JSON export");
+    assert.deepEqual(JSON.parse(artifact), [{ rack: "Å", magnitude: "2", note: "keep", doubled: 4 }]);
+    pass("Type-aware filtering, calculated-column schema, reorder and undo, exact Unicode JSON export");
+
+    await click("Data studio", ".product-nav a"); await seen("Input dataset");
+    const smallId = await until(() => evaluate("Array.from(document.querySelectorAll('option')).find(option => option.text === 'studio-sample.csv')?.value"), "original dataset option");
+    await fill("Workspace file", smallId); await seen("2 records · 3 columns");
+    await click("Add step"); await fill("Column", "note");
+    assert.deepEqual(await evaluate("Array.from(document.querySelector('input[placeholder=\"Find a column\"]').list.options, item => item.value)"), ["rack", "magnitude", "note"]);
+    await click("Upload a dataset", "summary");
+    await evaluate(`(() => {
+      const rows = ["employee_id,team,months"];
+      for (let index = 0; index < 100000; index++) {
+        rows.push(String(index).padStart(7, "0") + "," + (index % 2 ? "Équipe A" : "Team B") + "," + index);
+      }
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([rows.join("\\n")], "studio-employees.csv"));
+      document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    })()`);
+    await seen("100,000 records · 3 columns"); await seen("Column “note” is unavailable at this step.");
+    await viewport(390, 844, true);
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    await viewport(1440, 1000);
+    const frameMs = await evaluate("new Promise(resolve => { const start = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start))); })", true);
+    assert.deepEqual(await evaluate("Array.from(document.querySelector('input[placeholder=\"Find a column\"]').list.options, item => item.value)"), ["employee_id", "team", "months"]);
+    await fill("Column", "team");
+    const suggestions = await evaluate("Array.from(Array.from(document.querySelectorAll('label')).find(label => label.textContent.startsWith('Value')).control.list.options, item => item.value)");
+    assert.deepEqual(new Set(suggestions), new Set(["Équipe A", "Team B"]));
+    await fill("Value", "Équipe A");
+    await click("Preview result"); await seen("Preview used 500 input records and produced 250 sample results.");
+    await seen("Processing all 100,000 records.");
+    await fill("Output filename", "employees-filtered");
+    const started = Date.now();
+    await click("Run and export"); await runStatus("succeeded"); await seen("50,000 exported records");
+    const elapsedMs = Date.now() - started;
+    await click("Download");
+    const complete = await until(async () => fs.readFile(path.join(downloads, "employees-filtered.csv"), "utf8"), "full employee CSV");
+    const expected = ["employee_id,team,months"];
+    for (let index = 1; index < 100000; index += 2) expected.push(`${String(index).padStart(7, "0")},Équipe A,${index}`);
+    assert.equal(complete, expected.join("\r\n") + "\r\n");
+    pass(`Schema switching, distinct suggestions and exact 100,000-record run in ${elapsedMs} ms`);
+    await shot("studio-large-result");
+    await fs.writeFile(path.join(evidence, "studio-large.json"), JSON.stringify({ input: 100000, output: 50000, elapsedMs, frameMs, exact: true }, null, 2));
+
+    if (process.env.FLOWPILOT_STUDIO_WORKBOOK) {
+      await click("Data studio", ".product-nav a"); await seen("Input dataset");
+      await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "workbook upload ready");
+      const workbook = (await fs.readFile(process.env.FLOWPILOT_STUDIO_WORKBOOK)).toString("base64");
+      await evaluate(`(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([Uint8Array.from(atob(${quote(workbook)}), character => character.charCodeAt(0))], "studio-worksheets.xlsx"));
+        document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+      })()`);
+      await seen("The selected dataset has no headings or records");
+      await until(() => evaluate(`Array.from(${labelTarget("Worksheet")}?.options ?? []).some(option => option.value === "Orders")`), "worksheet choices after empty sheet");
+      await fill("Worksheet", "Orders"); await seen("1 record · 2 columns"); await seen("Camille");
+      pass("Workbook worksheet selection recovers from an empty first sheet");
+    }
 
     await navigate("/templates/generate-pdf"); await fill("Document title", "Sample report");
     await fill("Document text", "Marker: Zürich");

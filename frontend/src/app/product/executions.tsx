@@ -62,7 +62,11 @@ export function ExecutionPage({ workspace, id }: { workspace: Workspace; id: str
     if (execution.id !== id) router.push(`/executions/${execution.id}`);
   } });
   const files = [...new Map((run?.steps.flatMap((step) => artifactsIn(step.output)) ?? []).map((file) => [file.id, file])).values()];
+  const pendingDataset = run?.steps.find((step) => step.status === "running")?.output;
+  const datasetProgress = pendingDataset && typeof pendingDataset === "object" && !Array.isArray(pendingDataset) ? pendingDataset : null;
   const final = run?.steps.filter((step) => step.status === "succeeded").at(-1);
+  const counts = final?.output && typeof final.output === "object" && !Array.isArray(final.output) && typeof final.output.input_count === "number" && typeof final.output.output_count === "number"
+    ? { input: final.output.input_count, output: final.output.output_count, second: final.output.second_count } : null;
   const label = (node: string) => workflow.data?.definition.nodes.find((item) => item.id === node)?.label ?? node;
   return <div className="product-page">
     <ButtonLink kind="quiet" href="/executions"><ArrowLeft size={15} /> All executions</ButtonLink>
@@ -72,7 +76,12 @@ export function ExecutionPage({ workspace, id }: { workspace: Workspace; id: str
     <Failure error={result.error || action.error} retry={result.isError ? () => void result.refetch() : undefined} />{result.isPending && <Load>Loading execution…</Load>}
     {run && <>
       <section className="product-panel result-panel"><div className="panel-title"><div><h2>{active ? "Automation in progress" : run.status === "succeeded" ? "Automation completed" : "Automation result"}</h2><p>{elapsed(run.started_at, run.finished_at) !== "—" && `Duration ${elapsed(run.started_at, run.finished_at)}`}</p></div><div role="status"><Status value={run.status} /></div></div>
-        {active && <Load>{run.status === "queued" ? "Waiting for a worker…" : "Processing your workflow…"}</Load>}
+        {active && datasetProgress && typeof datasetProgress.phase === "string" && typeof datasetProgress.records === "number" && <div className="result-body" role="status">
+          <p>{datasetProgress.phase} · {datasetProgress.records.toLocaleString()} records</p>
+          {typeof datasetProgress.total === "number" && datasetProgress.total > 0 && datasetProgress.records <= datasetProgress.total && <progress aria-label="Dataset processing progress" max={datasetProgress.total} value={datasetProgress.records} />}
+        </div>}
+        {counts && <div className="result-body"><p>{counts.input.toLocaleString()} input records{typeof counts.second === "number" ? ` and ${counts.second.toLocaleString()} second-file records` : ""} · {counts.output.toLocaleString()} exported records</p></div>}
+        {active && !datasetProgress && <Load>{run.status === "queued" ? "Waiting for a worker…" : "Processing your workflow…"}</Load>}
         {run.error && <div className="result-body"><Failure error={run.error} /><p>Open the failed step below for details. Check its input or connection settings before running again.</p>{workflow.data && <ButtonLink href={`/workflows/${run.workflow_id}`}>Open workflow</ButtonLink>}</div>}
         {files.length > 0 && <div className="result-body"><h3>Output files</h3>{files.map((file) => <div className="artifact-row" key={file.id}><CircleCheck size={19} /><strong>{file.name}</strong><Download name={file.name} load={() => fileApi(workspace.id).download(file.id)}><DownloadIcon size={16} /> Download</Download></div>)}</div>}
         {run.status === "succeeded" && !files.length && final && <div className="result-body"><h3>Result</h3><Output value={final.output} /></div>}
@@ -80,7 +89,7 @@ export function ExecutionPage({ workspace, id }: { workspace: Workspace; id: str
       <section className="product-panel result-panel"><div className="panel-title"><div><h2>Execution steps</h2><p>Outputs, attempts and errors recorded by the worker</p></div>{workflow.data && <ButtonLink href={`/workflows/${run.workflow_id}`}>Open workflow</ButtonLink>}</div>
         <div className="result-body"><details><summary>Workflow input</summary><pre>{JSON.stringify(run.input, null, 2)}</pre></details>
         {!run.steps.length && <p>No steps have been recorded yet.</p>}
-        {run.steps.map((step) => <details key={step.node_id} open={step.status === "failed" || undefined}><summary><strong>{label(step.node_id)}</strong> <Status value={step.status} /> <small>{step.attempts} {step.attempts === 1 ? "attempt" : "attempts"}</small></summary><Failure error={step.error} />{(step.status === "succeeded" || step.status === "handled") && <pre>{JSON.stringify(step.output, null, 2)}</pre>}</details>)}</div>
+        {run.steps.filter((step) => step.status !== "running").map((step) => <details key={step.node_id} open={step.status === "failed" || undefined}><summary><strong>{label(step.node_id)}</strong> <Status value={step.status} /> <small>{step.attempts} {step.attempts === 1 ? "attempt" : "attempts"}</small></summary><Failure error={step.error} />{(step.status === "succeeded" || step.status === "handled") && <pre>{JSON.stringify(step.output, null, 2)}</pre>}</details>)}</div>
       </section>
     </>}
   </div>;

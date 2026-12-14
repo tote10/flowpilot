@@ -79,7 +79,7 @@ export function WorkflowEditor({
   const recentSteps = recent.data?.[0]?.steps;
   const displayedNodes = highlight && recentSteps?.length ? nodes.map((node) => ({
     ...node,
-    data: { ...node.data, executionStatus: recentSteps.find((step) => step.node_id === node.id)?.status },
+    data: { ...node.data, executionStatus: recentSteps.flatMap((step) => step.status !== "running" && step.node_id === node.id ? [step.status] : [])[0] },
   })) : nodes;
   const [nodeSearch, setNodeSearch] = useState("");
   const [history, setHistory] = useState<{ undo: { nodes: BoardNode[]; edges: BoardEdge[] }[]; redo: { nodes: BoardNode[]; edges: BoardEdge[] }[] }>({ undo: [], redo: [] });
