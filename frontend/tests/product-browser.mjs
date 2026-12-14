@@ -10,6 +10,7 @@ if (!origin || !accountPath) throw new Error("Set FLOWPILOT_TEST_ORIGIN and FLOW
 const address = new URL(origin);
 if (!["localhost", "127.0.0.1", "[::1]"].includes(address.hostname)) throw new Error("The browser rehearsal requires a loopback origin.");
 const fixture = JSON.parse(await fs.readFile(accountPath, "utf8"));
+const catalogSize = JSON.parse(await fs.readFile(new URL("../../examples/template-catalog.json", import.meta.url), "utf8")).length;
 const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "flowpilot-ux-"));
 const evidence = path.resolve(process.env.FLOWPILOT_SCREENSHOTS ?? path.join(scratch, "screenshots"));
 const downloads = path.join(scratch, "downloads");
@@ -23,6 +24,8 @@ let chromeError;
 chrome.on("error", (error) => { chromeError = error; });
 const browserErrors = [];
 const collectionResponses = new Map();
+const pendingApiRequests = new Map();
+const networkFailures = [];
 let pickerOpened;
 const assertionLog = [];
 let interactions = 0;
@@ -119,6 +122,18 @@ try {
   socket.onmessage = ({ data }) => {
     const result = JSON.parse(data);
     if (result.method === "Page.fileChooserOpened") pickerOpened = result.params.backendNodeId;
+    if (result.method === "Network.requestWillBeSent") {
+      const url = new URL(result.params.request.url);
+      if (url.pathname.startsWith("/api/v1/")) {
+        pendingApiRequests.set(result.params.requestId, `${result.params.request.method} ${url.pathname}`);
+      }
+    }
+    if (result.method === "Network.loadingFinished") pendingApiRequests.delete(result.params.requestId);
+    if (result.method === "Network.loadingFailed") {
+      const request = pendingApiRequests.get(result.params.requestId);
+      if (request) networkFailures.push([request, result.params.errorText]);
+      pendingApiRequests.delete(result.params.requestId);
+    }
     if (result.method === "Network.responseReceived") {
       const url = new URL(result.params.response.url);
       if (/^\/api\/v1\/(?:workflows\/summaries|templates|files(?:\/limits|\/raw)?|executions|schedules|workspaces\/[^/]+\/stats)$/.test(url.pathname)) {
@@ -238,6 +253,7 @@ try {
   } else {
   const tag = Date.now().toString(36);
   const workspaceName = `Harbor Operations ${tag.slice(-4)}`;
+  const processingWorkspace = `Harbor Processing ${tag.slice(-4)}`;
   await enterWorkspace(workspaceName);
   await seen("Run your first automation"); await shot("20-overview-empty");
   const ownerWorkspace = await evaluate("document.querySelector('#workspace-switcher').value");
@@ -252,14 +268,14 @@ try {
   await navigate("/"); await seen("Workspace overview");
   assert.equal(await evaluate("document.querySelector('#workspace-switcher').value"), ownerWorkspace);
   assert.equal(await evaluate("Boolean(document.querySelector('.product-nav a[href=\"/credentials\"]'))"), false);
-  await enterWorkspace("Harbor Processing");
+  await enterWorkspace(processingWorkspace);
   const workspace = await evaluate("document.querySelector('#workspace-switcher').value");
   assert.notEqual(workspace, ownerWorkspace);
   pass("Desktop sign-in, invitation-based account creation, viewer permissions and new workspace");
 
   const guidedStart = interactions;
   await click("Templates", ".product-nav a"); await seen("Template library");
-  await until(() => evaluate("document.querySelectorAll('.template-card').length === 15"), "13 catalog templates and two document tasks");
+  await until(() => evaluate(`document.querySelectorAll('.template-card').length === ${catalogSize + 2}`), "catalog templates and two document tasks");
   await shot("02-template-library");
   if (process.env.FLOWPILOT_VERIFY_LOCAL_DETAILS === "1") {
   const templatesOk = await evaluate(`(async () => {
@@ -269,10 +285,10 @@ try {
       const response = await fetch(api + "/templates/" + item.id, {credentials:"include"});
       return response.ok && !!(await response.json()).workflow;
     }));
-    return catalog.length === 13 && results.every(Boolean);
+    return catalog.length === ${catalogSize} && results.every(Boolean);
   })()`, true);
   assert.equal(templatesOk, true);
-  pass("All 13 live template detail endpoints return a real workflow");
+  pass("All live template detail endpoints return a real workflow");
   }
   await typeSelected('input[aria-label="Search templates"]', "customer csv"); await click("Clean a customer CSV", ".template-card h2");
   await seen("Set up this automation");
@@ -364,6 +380,18 @@ try {
   await click("Run automation"); await runStatus("succeeded");
   pass("PDF text and invoice extraction with built-in samples");
 
+  await navigate("/templates/invoice-summary"); await seen("Set up this automation");
+  await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected invoice summary sample");
+  await click("Run automation"); await runStatus("succeeded"); await seen("invoice-summary.pdf");
+  pass("Sample invoice produces a downloadable PDF summary");
+
+  await navigate("/templates/extract-email"); await seen("Set up this automation");
+  await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected EML sample");
+  await click("Run automation"); await runStatus("succeeded");
+  await evaluate(`Array.from(document.querySelectorAll("details")).find(step => step.querySelector("pre")?.textContent.includes('"subject"')).open = true`);
+  await seen("Customer export"); await seen("customers.csv");
+  pass("Email file extraction shows the subject and stored attachment");
+
   if (process.env.FLOWPILOT_SKIP_OCR !== "1") {
     await navigate("/templates/process-scanned-invoice"); await seen("Set up this automation");
     await click("Use sample file"); await until(() => evaluate("document.querySelector('select[required]')?.value"), "selected scanned sample");
@@ -403,7 +431,7 @@ try {
   await chooseWorkspace(workspaceName);
   await click("Files", ".product-nav a"); await seen("No files yet");
   assert.equal(await evaluate("document.body.innerText.includes('clean-customers.csv')"), false);
-  await chooseWorkspace("Harbor Processing"); await click("Files", ".product-nav a"); await seen("clean-customers.csv");
+  await chooseWorkspace(processingWorkspace); await click("Files", ".product-nav a"); await seen("clean-customers.csv");
   pass("Workspace switch clears tenant-specific page data");
 
   await signOut(); await signIn(fixture.email, fixture.password);
@@ -512,6 +540,7 @@ try {
   if (socket?.readyState === WebSocket.OPEN) {
     await shot("rehearsal-failure").catch(() => {});
     console.error("Page at failure", await evaluate("({path:location.pathname, heading:document.querySelector('h1,h2')?.textContent})").catch(() => undefined));
+    if (networkFailures.length) console.error("Recent API transport failures", networkFailures.slice(-8));
   }
   throw error;
 } finally {

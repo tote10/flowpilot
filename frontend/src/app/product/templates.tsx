@@ -27,6 +27,7 @@ const descriptions: Record<string, string> = {
   "email-notification": "Send a message through your workspace’s configured SMTP relay.",
   "api-monitor": "Check an endpoint and notify your team when it returns an unhealthy status.",
   "invoice-register": "Build an Excel register from a list of invoice records.",
+  "invoice-summary": "Extract a labeled invoice total and save a one-page PDF summary.",
   "order-priority": "Route an order through a priority check and read the resulting decision.",
 };
 const limitations: Record<string, string> = {
@@ -34,6 +35,7 @@ const limitations: Record<string, string> = {
   "clean-excel": "Use matching headers in both files, including an order_id column. Large tables must be processed in bounded windows in the editor.",
   "process-invoice": "Use a PDF with selectable text and a labeled invoice number and total. Review the extracted amount against the source.",
   "process-scanned-invoice": "The local OCR service must be enabled. Verify scanned financial fields against the source before using them.",
+  "invoice-summary": "Use a PDF with selectable text and a labeled invoice number and total. Review the summary against the source before sharing it.",
   "extract-document": "This template reads selectable PDF text. Try Read scanned PDF text for images of a page.",
 };
 const templateName = (template: Template) => names[template.id] ?? template.name;
@@ -142,6 +144,7 @@ function TemplateSetup({ workspace, template }: { workspace: Workspace; template
       <form onSubmit={submit} className="product-panel setup-form">
         <h2>Set up this automation</h2>
         {!allowed && <p className="notice info">Ask a workspace editor or administrator to run this template.</p>}
+        {allowed && template.files.length > 0 && <p>Choose an existing workspace file, upload your own, or select <strong>Use sample file</strong> to try the included example.</p>}
         {template.files.map(({ input, sample }, index) => <fieldset key={input}><legend>{template.files.length > 1 ? `Input file ${index + 1}` : "Input file"}</legend>
           <label className="field">Choose a workspace file<select value={fileIds[input] ?? ""} required onChange={(event) => setFileIds({ ...fileIds, [input]: event.target.value })}><option value="">Select a {fileType(sample).toUpperCase()} file</option>{files.data?.filter((file) => fileType(file.filename) === fileType(sample)).map((file) => <option value={file.id} key={file.id}>{file.filename}</option>)}</select></label>
           {allowed && <UploadArea workspace={workspace.id} accept={`.${fileType(sample)}`} onUpload={(file) => setFileIds((prior) => ({ ...prior, [input]: file.id }))} />}

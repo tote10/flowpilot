@@ -350,6 +350,21 @@ def test_catalog_templates_run_through_final_steps(entry, security_client, monke
             "amount": "1240.50",
             "currency": "USD",
         }
+    elif key == "invoice-summary":
+        from io import BytesIO
+
+        from pypdf import PdfReader
+
+        response = client.get(
+            BASE + f"/files/{output['file_id']}", headers=WORKSPACE_HEADER
+        )
+        assert response.status_code == 200
+        assert output["filename"] == "invoice-summary.pdf"
+        pages = PdfReader(BytesIO(response.content)).pages
+        assert len(pages) == 1
+        assert "Invoice summary Invoice Total Currency INV-1042 1240.50 USD" in (
+            " ".join(pages[0].extract_text().split())
+        )
     elif key in {"clean-csv", "clean-excel"}:
         from io import BytesIO
 
@@ -412,7 +427,7 @@ def test_frontend_collections_are_registered_before_resource_routes(security_cli
         if field is not None:
             assert field in data
         elif route == "/templates":
-            assert len(data) == 13
+            assert [item["id"] for item in data] == [item["id"] for item in CATALOG]
         else:
             assert isinstance(data, list)
 

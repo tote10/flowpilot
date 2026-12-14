@@ -208,6 +208,27 @@
     "expected": "The message yields a stored customers.csv attachment."
   },
   {
+    "id": "invoice-summary",
+    "name": "Create an invoice summary PDF",
+    "category": "reporting",
+    "files": [
+      {
+        "input": "file_id",
+        "sample": "invoice.pdf"
+      }
+    ],
+    "parameters": {},
+    "configuration": [],
+    "credentials": [],
+    "connectors": [
+      "pdf.extract",
+      "invoice.read",
+      "pdf.render"
+    ],
+    "sample_input": {},
+    "expected": "Download invoice-summary.pdf with invoice INV-1042 and total 1240.50 USD."
+  },
+  {
     "id": "invoice-register",
     "name": "Export invoice register",
     "category": "automation",
