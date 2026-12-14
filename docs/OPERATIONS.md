@@ -19,7 +19,7 @@ The production Compose configuration runs PostgreSQL, Redis, Alembic, FastAPI, C
    test -e deploy/secrets/smtp_password || touch deploy/secrets/smtp_password
    ```
 
-3. If email recovery is needed, configure `SMTP_HOST`, `SMTP_PORT`, and `SMTP_SENDER` for an implicit TLS relay. For an authenticated relay, provide `SMTP_USERNAME` and write its password into the SMTP secret file using a secure editor.
+3. If email recovery is needed, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS_MODE`, and `SMTP_SENDER`. Use `implicit` for implicit TLS or `starttls` for a relay that requires STARTTLS. For an authenticated relay, provide `SMTP_USERNAME` and write its password into the SMTP secret file using a secure editor. See the [SMTP setup guide](SMTP.md) for workspace credentials and relay tests.
 4. Validate and start the stack.
 
    ```sh
@@ -31,6 +31,21 @@ The production Compose configuration runs PostgreSQL, Redis, Alembic, FastAPI, C
    ```
 
 5. Open the configured HTTPS origin. Choose **First-time setup** and use the value in `deploy/secrets/bootstrap_token` to create the first owner. Bootstrap adopts workflows already present in the migrated database. Create workspaces and share invitation URLs through a private channel.
+
+### Install from approved release images
+
+Use the checkout identified in the release manifest. Verify the archive checksum and manifest through the approved delivery channel. The manifest records the platform, Git revision, image IDs and the tags used by Compose. Include the OCR image and the `--profile ocr` flag only when the installation requires English OCR. Configure its endpoint and origin allowlists before starting the worker.
+
+```sh
+sha256sum -c flowpilot-images.tar.sha256
+docker image load -i flowpilot-images.tar
+docker compose -f compose.production.yaml -f compose.release.yaml config --quiet
+docker compose -f compose.production.yaml -f compose.release.yaml config --images
+docker compose -f compose.production.yaml -f compose.release.yaml up -d --no-build --pull never --wait
+docker compose -f compose.production.yaml -f compose.release.yaml ps
+```
+
+Compare each loaded image ID with the manifest using `docker image inspect --format '{{.Id}}' IMAGE` before starting. The source build above uses locked application dependencies and resolves base images and Alpine security updates at build time. Record the resulting image IDs and platform. Reinstall or roll back using the same approved image set and matching database backup.
 
 When upgrading from the local MVP, take a PostgreSQL backup, restore it into the new PostgreSQL instance while the new API and workers are stopped, then run migrations before opening the editor. The two Compose configurations use separate volumes. The protected migrations refuse downgrades that would discard tenant or version history. Roll back by restoring a pre-upgrade database backup together with its matching application revision and encryption material.
 

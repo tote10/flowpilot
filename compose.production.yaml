@@ -2,9 +2,7 @@ name: flowpilot-production
 
 x-backend: &backend
   image: flowpilot-backend:local
-  build:
-    context: .
-    dockerfile: deploy/backend.Dockerfile
+  pull_policy: never
   user: "${FLOWPILOT_UID:-1000}:${FLOWPILOT_GID:-1000}"
   environment:
     POSTGRES_HOST: postgres
@@ -88,6 +86,9 @@ services:
         condition: service_healthy
   api:
     <<: *backend
+    build:
+      context: .
+      dockerfile: deploy/backend.Dockerfile
     restart: unless-stopped
     depends_on:
       migrate:
