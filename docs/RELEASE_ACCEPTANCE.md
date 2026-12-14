@@ -41,7 +41,7 @@ Distribution is pending confirmation of these obligations and review of the exac
 
 ## Product limits for pilot scope
 
-- Data Studio processes bounded record windows. Validate the expected input size, output size, retention and concurrent workload before adopting a production workflow. Review partial-input warnings before using a report.
+- Data Studio processes the complete file by default. Review the sampled preview and validate workload size, output size, retention and concurrency for the installation. [Data Studio guide](DATA_STUDIO.md)
 - PDF text extraction requires selectable text. The optional English OCR service processes up to three selected pages per run. Review extracted financial fields against the original. Tables need a consistent text layout.
 - Email extraction accepts bounded EML inputs and supported attachments. Automated inbound delivery needs an operator-managed gateway. Outbound SMTP acceptance confirms relay acceptance. Delivery to the mailbox depends on the relay and downstream policy.
 - The engine supports bounded directed acyclic workflows. After a timeout or partial provider response, reconcile downstream side effects before replaying a run.

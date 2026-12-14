@@ -2,6 +2,8 @@
 
 Start with the [demonstration workflows](../examples/DEMO.md) for current guided setup and expected outputs.
 
+See the [Data Studio guide](DATA_STUDIO.md) for complete dataset processing, sampling, and current file limits.
+
 ## Initial file and connector milestone
 
 | Area | Existing functionality retained | Added in this milestone | Remaining limits |
