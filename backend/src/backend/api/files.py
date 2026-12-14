@@ -41,6 +41,7 @@ from backend.integrations.tabular import (
     MAX_BASE64,
     Cell,
     ReadRows,
+    ReadTable,
     ReadWorkbook,
     Table,
     csv_read,
@@ -290,6 +291,20 @@ def studio_context(request: Request, db: Database, access: Read) -> ConnectorCon
             db, access.workspace_id, identifier
         ),
     )
+
+
+@router.get("/studio/worksheets/{file_id}")
+def studio_worksheets(
+    file_id: UUID, request: Request, db: Database, access: Read
+) -> dict:
+    if find_file(db, access.workspace_id, file_id) is None:
+        raise HTTPException(404, "File is missing or expired")
+    try:
+        return excel_sheets(
+            ReadTable(file_id=file_id), studio_context(request, db, access)
+        ).model_dump()
+    except NodeError as error:
+        raise HTTPException(422, str(error)) from None
 
 
 @router.post("/studio/profile")

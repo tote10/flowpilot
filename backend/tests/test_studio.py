@@ -297,3 +297,38 @@ def test_financial_summaries_and_spreadsheet_export_values():
     )
     run_studio(config, context)
     assert json.loads(output["ledger-total.json"]) == [{"total": -0.95}]
+
+
+def test_empty_first_sheet_still_allows_worksheet_selection(security_client):
+    from conftest import WORKSPACE_HEADER, bootstrap
+
+    client, _ = security_client
+    bootstrap(client)
+    workbook = Workbook()
+    actual = workbook.create_sheet("Orders")
+    actual.append(["customer", "product"])
+    actual.append(["Camille", "Mètre"])
+    binary = io.BytesIO()
+    workbook.save(binary)
+    upload = client.post(
+        "/api/v1/files/raw?filename=orders.xlsx",
+        headers={**WORKSPACE_HEADER, "Content-Type": "application/octet-stream"},
+        content=binary.getvalue(),
+    )
+    assert upload.status_code == 201
+    identifier = upload.json()["id"]
+    profile_body = {"file_id": identifier, "format": "xlsx"}
+    missing = client.post(
+        "/api/v1/files/studio/profile", headers=WORKSPACE_HEADER, json=profile_body
+    )
+    assert missing.status_code == 422
+    sheets = client.get(
+        f"/api/v1/files/studio/worksheets/{identifier}", headers=WORKSPACE_HEADER
+    )
+    assert sheets.json() == {"sheets": ["Sheet", "Orders"]}
+    selected = client.post(
+        "/api/v1/files/studio/profile",
+        headers=WORKSPACE_HEADER,
+        json={**profile_body, "sheet": "Orders"},
+    )
+    assert selected.json()["rows"] == [["Camille", "Mètre"]]
