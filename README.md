@@ -17,9 +17,9 @@ and monitor workflow executions.
 - Background processing: Celery and Redis
 - Infrastructure: Docker Compose
 
-## Development status
+## Install and evaluate
 
-FlowPilot is moving from its verified MVP to a tenant-aware self-hosted product. See the [product completion tracker](docs/PRODUCT_COMPLETION.md) for verified capabilities and open release gates.
+Follow the [self-hosting runbook](docs/OPERATIONS.md) to install FlowPilot with Docker Compose. Once signed in, use the [demo walkthrough](examples/DEMO.md) to run data, document and email workflows with synthetic inputs. See the [release checklist](docs/RELEASE_ACCEPTANCE.md) for distribution gates and the [product completion tracker](docs/PRODUCT_COMPLETION.md) for prior verification.
 
 ## Repository structure
 
@@ -35,4 +35,4 @@ Start PostgreSQL, Redis, the API, worker, and scheduler using the [backend setup
 ## Licensing
 
 All rights reserved.
-Commercial licensing terms will be defined separately.
+Commercial self-hosting requires a signed agreement. See the [draft commercial terms](docs/COMMERCIAL_LICENSE_DRAFT.md).

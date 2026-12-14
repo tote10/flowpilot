@@ -1,6 +1,6 @@
 # Customer pilot and release acceptance
 
-Use the [operations guide](OPERATIONS.md) for commands and the [verification record](PRODUCT_COMPLETION.md) for measured results. Record a customer installation against a reviewed application revision and exact image digests.
+Use the [operations guide](OPERATIONS.md) for commands the [demo walkthrough](../examples/DEMO.md) for acceptance inputs, and the [candidate verification record](RELEASE_CANDIDATE.md) for the latest local results. Record a customer installation against a reviewed application revision and exact image digests.
 
 ## Customer installation checklist
 
@@ -32,14 +32,23 @@ The repository describes FlowPilot as commercially licensed and has no top-level
 | Artifact | Distribution work |
 | --- | --- |
 | Application and frontend | Verify ownership and contributor rights for the proprietary code. Carry MIT, ISC and BSD notices for the shipped components. Next.js, React, React Flow, TanStack Query and Zustand are MIT in the frontend lockfile. Lucide is ISC. Review fonts, icons, generated assets and transitive components separately. |
-| Backend packages | Preserve actual notices, including relevant Apache license and NOTICE obligations. Psycopg and psycopg-binary 3.3.9 declare LGPL-3.0-only. Review the wheel, bundled libraries, corresponding source and recipient replacement rights for the chosen distribution. The Redis Python client is MIT. Its license does not grant rights in the Redis server. [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| Backend packages | Preserve actual notices, including relevant Apache license and NOTICE obligations. Psycopg and psycopg-binary 3.3.9 declare LGPL-3.0-only. Review the wheel, bundled libraries, corresponding source and recipient replacement rights for the chosen distribution. Certifi declares MPL-2.0. Record its covered source location and preserve the required notices. The Redis Python client is MIT. [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) and [Mozilla MPL FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) |
 | Base images and supporting services | Include upstream OS and binary notices. Identify GPL and LGPL source-availability obligations and any required installation or relinking materials for the exact binaries conveyed. Follow the license associated with each copied package. Record upstream source locations and retain the exact versions used in the release. [GPLv3 distribution terms](https://opensource.org/license/gpl-3.0) |
 | Redis server 7.4.12 | Redis identifies its 7.4 line as offered under RSALv2 or SSPLv1. Obtain approval for the selected license and exact delivery model before mirroring or shipping the patched Redis image. Evaluate an operator-provided approved service or a separately qualified BSD-licensed alternative if necessary. Validate broker, result backend, outage recovery and existing AOF compatibility before changing engines. [Redis server license matrix](https://redis.io/legal/licenses/) |
+| Optional OCR image | Review Poppler and its linked packages for copyleft notices and corresponding source. Carry Tesseract's Apache license materials and verify the English model terms independently. Inventory the DejaVu font in the backend image and preserve its notices. [Poppler project](https://poppler.freedesktop.org/) and [Tesseract license](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) |
 
 Distribution is pending confirmation of these obligations and review of the exact artifact inventory. In particular, a customer pulling a third-party image from upstream and FlowPilot conveying a patched derivative are different distribution models. Have the proposed delivery channel reviewed before sending either a prebuilt bundle or build instructions.
+
+## Product limits for pilot scope
+
+- Data Studio processes bounded record windows. Validate the expected input size, output size, retention and concurrent workload before adopting a production workflow. Review partial-input warnings before using a report.
+- PDF text extraction requires selectable text. The optional English OCR service processes up to three selected pages per run. Review extracted financial fields against the original. Tables need a consistent text layout.
+- Email extraction accepts bounded EML inputs and supported attachments. Automated inbound delivery needs an operator-managed gateway. Outbound SMTP acceptance confirms relay acceptance. Delivery to the mailbox depends on the relay and downstream policy.
+- The engine supports bounded directed acyclic workflows. After a timeout or partial provider response, reconcile downstream side effects before replaying a run.
+- The local candidate is Linux amd64. Customer DNS, public TLS, alert delivery, external provider credentials, workload capacity and backup targets have acceptance checks in the installation checklist.
 
 ## Proposed commercial licensing model
 
 For approval, offer a nonexclusive, term-limited right to self-host the identified FlowPilot release for the customer's internal use. Specify authorized affiliates, environments, installation count, support level, update policy and pilot evaluation period in an order form. FlowPilot retains ownership of its reusable core, connectors, orchestration engine, templates and general improvements. The customer retains its data, workflow definitions and business-specific inputs. Address ownership or license-back for separately commissioned extensions in the applicable statement of work.
 
-Keep third-party license rights intact. Review confidentiality, access after expiry, customer data export, support responsibilities, transfer and resale restrictions, security notifications and liability before drafting the agreement. The order form and license require owner and legal approval before use.
+Keep third-party license rights intact. Review confidentiality, access after expiry, customer data export, support responsibilities, transfer and resale restrictions, security notifications and liability before drafting the agreement. The order form and [draft agreement](COMMERCIAL_LICENSE_DRAFT.md) require owner and legal approval before use.

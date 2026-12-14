@@ -1,6 +1,8 @@
 # Business workflows and files
 
-## Functional gap review
+Start with the [demonstration workflows](../examples/DEMO.md) for current guided setup and expected outputs.
+
+## Initial file and connector milestone
 
 | Area | Existing functionality retained | Added in this milestone | Remaining limits |
 | --- | --- | --- | --- |
