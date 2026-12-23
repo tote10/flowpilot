@@ -547,6 +547,7 @@ try {
   await until(() => evaluate("document.activeElement.getAttribute('aria-label') === 'Close workspace menu'"), "mobile drawer opens before desktop resize");
   await viewport(1440, 1000);
   await until(() => evaluate("!document.querySelector('#workspace-navigation').hasAttribute('aria-modal')"), "drawer closes at desktop width");
+  await until(() => evaluate("document.activeElement === document.querySelector('#workspace-navigation a')"), "desktop focus restoration");
   await until(() => evaluate("document.body.style.overflow !== 'hidden'"), "desktop scroll unlock");
   await viewport(390, 844, true);
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
