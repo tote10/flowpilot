@@ -541,6 +541,11 @@ try {
   await key("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
+  await viewport(1440, 1000);
+  await until(() => evaluate("!document.querySelector('#workspace-navigation').hasAttribute('aria-modal')"), "drawer closes at desktop width");
+  await until(() => evaluate("document.body.style.overflow !== 'hidden'"), "desktop scroll unlock");
+  await viewport(390, 844, true);
+  await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
   await click("Templates", ".product-nav a"); await seen("Template library");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true); await shot("10-templates-mobile");
   await click("Clean a customer CSV", ".template-card h2"); await seen("Set up this automation");
