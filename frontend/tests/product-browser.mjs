@@ -3,7 +3,9 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const origin = process.env.FLOWPILOT_TEST_ORIGIN;
 const accountPath = process.env.FLOWPILOT_TEST_ACCOUNT;
 if (!origin || !accountPath) throw new Error("Set FLOWPILOT_TEST_ORIGIN and FLOWPILOT_TEST_ACCOUNT for an isolated installation.");
@@ -360,7 +362,7 @@ try {
   await call("Input.dispatchMouseEvent", { ...picker, type: "mousePressed", button: "left", clickCount: 1 });
   await call("Input.dispatchMouseEvent", { ...picker, type: "mouseReleased", button: "left", clickCount: 1 });
   const backendNodeId = await until(() => pickerOpened, "native file chooser event");
-  await call("DOM.setFileInputFiles", { backendNodeId, files: [path.resolve("examples/samples/customers.csv")] });
+  await call("DOM.setFileInputFiles", { backendNodeId, files: [path.join(repoRoot, "examples/samples/customers.csv")] });
   await call("Page.setInterceptFileChooserDialog", { enabled: false });
   interactions += 1;
   await seen("Uploaded customers.csv."); await shot("03-guided-csv");
