@@ -529,6 +529,18 @@ try {
   await viewport(390, 844, true);
   await until(() => evaluate("Boolean(document.querySelector('button[aria-label=\"Open navigation\"]'))"), "mobile menu");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
+  await until(() => evaluate("document.activeElement.getAttribute('aria-label') === 'Close workspace menu'"), "mobile drawer initial focus");
+  assert.equal(await evaluate("document.body.style.overflow"), "hidden");
+  await evaluate("document.querySelector('.nav-backdrop').click()");
+  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
+  assert.notEqual(await evaluate("document.body.style.overflow"), "hidden");
+  await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
+  await evaluate("document.querySelector('#workspace-navigation a').focus()");
+  await key("Tab", { code: "Tab", windowsVirtualKeyCode: 9 }, 8);
+  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
+  await key("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
+  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
+  await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
   await click("Templates", ".product-nav a"); await seen("Template library");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true); await shot("10-templates-mobile");
   await click("Clean a customer CSV", ".template-card h2"); await seen("Set up this automation");
