@@ -103,7 +103,7 @@ test("mobile navigation is a modal drawer with a focus boundary and backdrop", (
   const styles = readFileSync(new URL("../src/app/product/product.css", import.meta.url), "utf8");
   assert.match(shell, /aria-modal=\{mobileNav \? true : undefined\}/);
   assert.match(shell, /event\.key !== "Tab"[\s\S]*?event\.shiftKey && document\.activeElement === first[\s\S]*?last\.focus\(\)/);
-  assert.match(shell, /getClientRects\\(\\)\\.length > 0 && element\\.getAttribute\\("aria-hidden"\\) !== "true"/);
+  assert.ok(shell.includes('getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true"'));
   assert.match(shell, /document\.body\.style\.overflow = "hidden"/);
   assert.match(shell, /className="nav-backdrop"/);
   assert.match(styles, /\.nav-open \.product-sidebar \{ display: flex; \}/);
