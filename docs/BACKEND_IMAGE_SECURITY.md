@@ -38,3 +38,11 @@ Debian's tracker continued to list the installed Trixie versions as vulnerable. 
 - The official Python 3.12 Alpine trial used the existing lockfile and passed the high/critical OS scan without exclusions. The release Dockerfile keeps the build tool, its caches and the editable source tree in the builder. It copies the installed production environment and migrations into an Alpine runtime with signed package updates, timezone data and a non-root user. The PostgreSQL data format and migration revisions remain the same.
 
 Use the scan and runtime results for the exact final image digest in the release report. Record each platform separately before distributing multi-architecture images.
+
+## Python dependency advisory follow-up — December 23, 2026
+
+The earlier clean Python dependency result is superseded by the current lockfile review. The backend lock now resolves **pypdf 7.4.2**, above the 7.2.0 upstream fix for [CVE-2026-150312](https://osv.dev/vulnerability/CVE-2026-150312). The backend CI audit checks the resolved, hash-locked production dependency set.
+
+The same audit reports **Pillow 13.0.0** for [CVE-2026-137940](https://osv.dev/vulnerability/CVE-2026-137940). As of this review, the upstream Pillow release notes list 13.1.0 as unreleased, so there is no published fixed PyPI version to lock. The advisory concerns an integer overflow in ImageMath integer division/modulo for the specific `INT32_MIN / -1` case, requiring a local ImageMath operation against a crafted image. FlowPilot does not expose ImageMath as a workflow operation. The CI audit temporarily excludes only this exact advisory ID; every other dependency advisory remains blocking.
+
+This is a tracked, temporary exception—not a clean audit or a declaration that the dependency is patched. Re-run the full audit after Pillow publishes a fixed release, remove the `--ignore-vuln CVE-2026-137940` exception, update the lock, and retain the resulting report with the release artifacts. Do not ship an image with a claim of zero Python advisories while this exception remains.
