@@ -106,6 +106,7 @@ test("mobile navigation is a modal drawer with a focus boundary and backdrop", (
   assert.ok(shell.includes('getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true"'));
   assert.match(shell, /document\.body\.style\.overflow = "hidden"/);
   assert.match(shell, /matchMedia\("\(min-width: 851px\)"\)[\s\S]*?setMobileNav\(false\)/);
+  assert.match(shell, /document\.querySelector<HTMLAnchorElement>\("\.product-sidebar \.sidebar-brand a"\)\?\.focus\(\)/);
   assert.match(shell, /!mobileNav && \(event\.metaKey \|\| event\.ctrlKey\)/);
   assert.match(shell, /setMobileNav\(false\); setDialog\("create"\)/);
   assert.match(shell, /setMobileNav\(false\); onAcceptInvite\(\)/);
