@@ -130,7 +130,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 851px)");
-    const closeOnDesktop = () => { if (desktop.matches) setMobileNav(false); };
+    const closeOnDesktop = () => { if (desktop.matches) { setMobileNav(false); document.querySelector<HTMLAnchorElement>(".product-sidebar .sidebar-brand a")?.focus(); } };
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
