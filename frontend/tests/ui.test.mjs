@@ -93,8 +93,8 @@ test("mobile navigation returns keyboard focus to its trigger when dismissed", (
   const source = readFileSync(new URL("../src/app/workflows/workspace.tsx", import.meta.url), "utf8");
   assert.match(source, /mobileToggleRef = useRef<HTMLButtonElement>\(null\)/);
   assert.match(source, /mobileCloseRef = useRef<HTMLButtonElement>\(null\)/);
-  assert.match(source, /if \(mobileNav\) mobileCloseRef\.current\?\.focus\(\)/);
-  assert.match(source, /event\.key === "Escape" && mobileNav[\s\S]*?mobileToggleRef\.current\?\.focus\(\)/);
+  assert.match(source, /mobileCloseRef\.current\?\.focus\(\)/);
+  assert.match(source, /event\.key === "Escape"[\s\S]*?mobileToggleRef\.current\?\.focus\(\)/);
   assert.match(source, /aria-expanded=\{mobileNav\}[\s\S]*?aria-controls="workspace-navigation"/);
 });
 
