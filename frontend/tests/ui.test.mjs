@@ -97,3 +97,14 @@ test("mobile navigation returns keyboard focus to its trigger when dismissed", (
   assert.match(source, /event\.key === "Escape" && mobileNav[\s\S]*?mobileToggleRef\.current\?\.focus\(\)/);
   assert.match(source, /aria-expanded=\{mobileNav\}[\s\S]*?aria-controls="workspace-navigation"/);
 });
+
+test("mobile navigation is a modal drawer with a focus boundary and backdrop", () => {
+  const shell = readFileSync(new URL("../src/app/workflows/workspace.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/app/product/product.css", import.meta.url), "utf8");
+  assert.match(shell, /aria-modal=\{mobileNav \? true : undefined\}/);
+  assert.match(shell, /event\.key !== "Tab"[\s\S]*?event\.shiftKey && document\.activeElement === first[\s\S]*?last\.focus\(\)/);
+  assert.match(shell, /document\.body\.style\.overflow = "hidden"/);
+  assert.match(shell, /className="nav-backdrop"/);
+  assert.match(styles, /\.nav-open \.product-sidebar \{ display: flex; \}/);
+  assert.match(styles, /\.nav-backdrop \{ display: block; position: fixed;/);
+});
