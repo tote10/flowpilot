@@ -111,7 +111,7 @@ jobs:
       - name: Stop isolated installation and remove secrets
         if: always()
         run: |
-          docker compose --project-name flowpilot-e2e -f compose.production.yaml down --volumes --remove-orphans || true
+          docker compose --project-name flowpilot-e2e -f compose.production.yaml down --timeout 10 --volumes --remove-orphans || true
           rm -f .env
           rm -rf deploy/secrets
       - name: Upload browser evidence and service logs
