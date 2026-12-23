@@ -4,7 +4,7 @@ The December 14, 2026 rehearsal used a fresh Linux amd64 Compose project, synthe
 
 | Check | Result |
 | --- | --- |
-| Backend | 107 passed, including the migrated PostgreSQL, Redis and Celery integration tests. Ruff lint and format, offline migration SQL and Alembic schema consistency passed. One existing Starlette test-client deprecation warning. |
+| Backend | 121 passed in hosted CI, including PostgreSQL, Redis and Celery integration coverage. Ruff lint and format, offline migration SQL and dependency lock checks passed. One existing test warning. |
 | Frontend | 9 unit tests passed. ESLint, Next.js route type generation, TypeScript, production build and npm audit pass in hosted CI. The updated mobile drawer has focus-boundary, backdrop, scroll-lock and responsive-dismissal regression coverage. A production-stack browser rehearsal is now wired into Actions; its first run is pending. |
 | Chrome | 18 full-product journeys and 4 configurable automation journeys passed. They covered onboarding, workspace roles, Data Studio filtering and byte-exact Unicode export, workflows and schedule publication, PDF processing, English OCR, report generation, EML extraction, handled failures and responsive layouts. A prior run saw one transient transport error at sign-in. The full rerun passed and the harness records API transport errors on failure. |
 | Credential and tenant checks | Verified HttpOnly and Secure session cookies, cross-workspace denial for stored files, credential responses without secrets, viewer restrictions and scoped API key issuance and revocation. Restored a synthetic PostgreSQL backup into a separate database at `20261211_file_chunks` and verified file chunks and credential decryption with the matching key. |
