@@ -533,7 +533,7 @@ try {
   assert.equal(await evaluate("document.body.style.overflow"), "hidden");
   await evaluate("document.querySelector('.nav-backdrop').click()");
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
-  assert.notEqual(await evaluate("document.body.style.overflow"), "hidden");
+  await until(() => evaluate("document.body.style.overflow !== \"hidden\""), "mobile scroll unlock");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
   await evaluate("document.querySelector('#workspace-navigation a').focus()");
   await key("Tab", { code: "Tab", windowsVirtualKeyCode: 9 }, 8);
