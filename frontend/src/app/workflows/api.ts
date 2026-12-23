@@ -146,6 +146,42 @@ export function fileApi(workspaceId: string) {
   };
 }
 
+export interface ServerSentEvent {
+  type: string;
+  data: string;
+}
+
+/** Extract complete Server-Sent Event frames while retaining an incomplete trailing frame. */
+export function takeSseFrames(buffer: string): { events: ServerSentEvent[]; remainder: string } {
+  // Keep a trailing CR until the next chunk arrives so a split CRLF is not
+  // mistaken for two line endings.
+  const normalized = buffer.replace(/\r\n/g, "\n").replace(/\r(?!$)/g, "\n");
+  const events: ServerSentEvent[] = [];
+  let remainder = normalized;
+  let boundary = remainder.indexOf("\n\n");
+
+  while (boundary !== -1) {
+    const frame = remainder.slice(0, boundary);
+    remainder = remainder.slice(boundary + 2);
+    let type = "message";
+    const data: string[] = [];
+
+    for (const line of frame.split("\n")) {
+      if (!line || line.startsWith(":")) continue;
+      const separator = line.indexOf(":");
+      const field = separator === -1 ? line : line.slice(0, separator);
+      const value = separator === -1 ? "" : line.slice(separator + 1).replace(/^ /, "");
+      if (field === "event") type = value;
+      else if (field === "data") data.push(value);
+    }
+
+    if (data.length) events.push({ type, data: data.join("\n") });
+    boundary = remainder.indexOf("\n\n");
+  }
+
+  return { events, remainder };
+}
+
 export async function watchExecution(
   workspaceId: string,
   executionId: string,
@@ -176,17 +212,14 @@ export async function watchExecution(
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        buffer += value;
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary !== -1) {
-          const frame = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          if (frame.startsWith("event: execution\ndata: ")) {
-            onSnapshot(JSON.parse(frame.slice("event: execution\ndata: ".length)) as Execution);
-          } else if (frame.startsWith("event: reconnect\n")) {
+        const parsed = takeSseFrames(buffer + value);
+        buffer = parsed.remainder;
+        for (const event of parsed.events) {
+          if (event.type === "execution") {
+            onSnapshot(JSON.parse(event.data) as Execution);
+          } else if (event.type === "reconnect") {
             reconnect = true;
           }
-          boundary = buffer.indexOf("\n\n");
         }
       }
     } finally {
