@@ -17,6 +17,7 @@ function load(relative, resolve = require) {
 const api = load("../src/app/workflows/api.ts");
 const ui = { exports: load("../src/app/product/ui.tsx", (name) => name === "../workflows/api" ? api : require(name)) };
 const { Failure, Pages, State, Status, elapsed, formatBytes } = ui.exports;
+const { takeSseFrames } = api;
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
 test("status labels retain meaning without color", () => {
@@ -62,4 +63,28 @@ test("old API collection responses are diagnosed without masking missing records
     assert.match(markup, /<details>.*Technical details.*valid UUID/);
     return true;
   });
+});
+
+
+test("execution event streams accept CRLF, split chunks, comments, and multiline data", () => {
+  const first = takeSseFrames("event: execution\r");
+  assert.deepEqual(first.events, []);
+  assert.equal(first.remainder, "event: execution\r");
+
+  const second = takeSseFrames(first.remainder + '\ndata: {"id":\r\ndata: "run-1"}\r\n\r\n: heartbeat\r\n\r\nevent: reconnect\r\ndata: {}\r\n\r\n');
+  assert.deepEqual(second.events, [
+    { type: "execution", data: '{"id":\n"run-1"}' },
+    { type: "reconnect", data: "{}" },
+  ]);
+  assert.equal(second.remainder, "");
+  assert.deepEqual(JSON.parse(second.events[0].data), { id: "run-1" });
+});
+
+test("execution event parser retains incomplete frames and ignores comments", () => {
+  const partial = takeSseFrames(": heartbeat\n\nevent: execution\ndata: {");
+  assert.deepEqual(partial.events, []);
+  assert.equal(partial.remainder, "event: execution\ndata: {");
+
+  const complete = takeSseFrames(partial.remainder + '"id":"run-2"}\n\n');
+  assert.deepEqual(complete.events, [{ type: "execution", data: '{"id":"run-2"}' }]);
 });
