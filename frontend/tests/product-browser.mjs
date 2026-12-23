@@ -538,7 +538,7 @@ try {
   await until(() => evaluate("document.body.style.overflow !== \"hidden\""), "mobile scroll unlock");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
   await until(() => evaluate("document.activeElement.getAttribute('aria-label') === 'Close workspace menu'"), "mobile drawer reopens for keyboard test");
-  await evaluate("(() => { const controls = [...document.querySelector('#workspace-navigation').querySelectorAll('a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex=\"-1\"])')].filter((element) => element.getClientRects().length > 0 && element.getAttribute('aria-hidden') !== 'true'); controls.at(-1)?.focus(); return controls.length > 0; })()");
+  await evaluate("(() => { const menu = document.querySelector('#workspace-navigation .account-menu'); menu.open = true; menu.querySelector('.account-popover button:last-of-type').focus(); })()");
   await key("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
   assert.equal(await evaluate("document.activeElement === document.querySelector('#workspace-navigation a')"), true);
   await key("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
