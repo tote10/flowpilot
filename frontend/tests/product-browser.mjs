@@ -537,7 +537,7 @@ try {
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
   await evaluate("document.querySelector('#workspace-navigation a').focus()");
   await key("Tab", { code: "Tab", windowsVirtualKeyCode: 9 }, 8);
-  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
+  assert.equal(await evaluate("document.activeElement === document.querySelector('#workspace-navigation .account-menu summary')"), true);
   await key("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
