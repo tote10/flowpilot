@@ -111,7 +111,7 @@ test("mobile navigation is a modal drawer with a focus boundary and backdrop", (
   assert.match(shell, /setMobileNav\(false\); setDialog\("create"\)/);
   assert.match(shell, /setMobileNav\(false\); onAcceptInvite\(\)/);
   assert.match(shell, /className="nav-backdrop"/);
-  assert.match(shell, /className="nav-backdrop" aria-hidden="true" tabIndex=\{-1\}/);
+  assert.match(shell, /className="nav-backdrop" tabIndex=\{-1\} aria-label="Close navigation"/);
   assert.match(styles, /\.nav-open \.product-sidebar \{ display: flex; \}/);
   assert.match(styles, /\.nav-backdrop \{ display: block; position: fixed;/);
 });
