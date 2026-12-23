@@ -105,6 +105,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
   const [mobileNav, setMobileNav] = useState(false);
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const mobileCloseRef = useRef<HTMLButtonElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
   const [dark, setDark] = useState(() => typeof window !== "undefined" && (window.localStorage.getItem("flowpilot-theme") === "dark" || !window.localStorage.getItem("flowpilot-theme") && window.matchMedia("(prefers-color-scheme: dark)").matches));
   const [search, setSearch] = useState("");
   const available = workspaces.data ?? [];
@@ -120,7 +121,11 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
   }, [dark]);
 
   useEffect(() => {
-    if (mobileNav) mobileCloseRef.current?.focus();
+    if (!mobileNav) return;
+    mobileCloseRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
   }, [mobileNav]);
 
   useEffect(() => {
@@ -128,10 +133,19 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault(); setSearch(""); setDialog((prior) => prior === "search" ? null : "search");
       }
-      if (event.key === "Escape" && mobileNav) {
+      if (!mobileNav) return;
+      if (event.key === "Escape") {
         setMobileNav(false);
         mobileToggleRef.current?.focus();
+        return;
       }
+      if (event.key !== "Tab") return;
+      const focusable = mobileNavRef.current?.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex=\\"-1\\"])");
+      if (!focusable?.length) { event.preventDefault(); mobileCloseRef.current?.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
@@ -169,8 +183,9 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
   }
 
   return <div className={`product-shell ${collapsed ? "nav-collapsed" : ""} ${mobileNav ? "nav-open" : ""}`} onClickCapture={navigate}>
+    {mobileNav && <button type="button" className="nav-backdrop" aria-label="Close navigation" onClick={() => { setMobileNav(false); mobileToggleRef.current?.focus(); }} />}
     <a className="skip-link" href="#workspace-main">Skip to content</a>
-    <aside className="product-sidebar" id="workspace-navigation">
+    <aside ref={mobileNavRef} className="product-sidebar" id="workspace-navigation" role={mobileNav ? "dialog" : undefined} aria-modal={mobileNav ? true : undefined} aria-label={mobileNav ? "Workspace navigation menu" : undefined}>
       <div className="sidebar-brand"><Link href="/" aria-label="FlowPilot overview"><Brand /></Link><button type="button" className="shell-icon desktop-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button><button type="button" ref={mobileCloseRef} className="shell-icon mobile-toggle" onClick={() => { setMobileNav(false); mobileToggleRef.current?.focus(); }} aria-label="Close workspace menu"><X size={20} /></button></div>
       <div className="workspace-switch"><span className="workspace-avatar" aria-hidden="true">{current?.name.slice(0, 1).toUpperCase() ?? "W"}</span>
         <div><label htmlFor="workspace-switcher">Workspace</label><select id="workspace-switcher" value={current?.id ?? ""} onChange={(event) => event.target.value === "new" ? canLeave() && setDialog("create") : switchTo(event.target.value)}>{!current && <option value="">Choose workspace</option>}{available.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}<option value="new">+ New workspace</option></select></div><ChevronDown aria-hidden="true" size={15} />
@@ -185,7 +200,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
     </aside>
     <div className="product-main">
       <header className="product-topbar">
-        <div className="topbar-location"><button ref={mobileToggleRef} className="shell-icon mobile-toggle" type="button" aria-label={mobileNav ? "Close navigation" : "Open navigation"} aria-expanded={mobileNav} aria-controls="workspace-navigation" onClick={() => setMobileNav(!mobileNav)}><Menu size={21} /></button>
+        <div className="topbar-location"><button ref={mobileToggleRef} className="shell-icon mobile-toggle" type="button" aria-label={mobileNav ? "Close navigation" : "Open navigation"} aria-expanded={mobileNav} aria-controls="workspace-navigation" onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? <X size={21} /> : <Menu size={21} />}</button>
           <nav aria-label="Breadcrumb" className="product-breadcrumb"><span>{current?.name ?? "FlowPilot"}</span><ChevronRight aria-hidden="true" size={13} /><strong>{active?.name ?? "Workspace"}</strong>{id && <><ChevronRight aria-hidden="true" size={13} /><span>{id === "new" ? "New" : "Details"}</span></>}</nav></div>
         <div className="topbar-actions"><button className="command-trigger" aria-keyshortcuts="Control+K Meta+K" onClick={() => { setSearch(""); setDialog("search"); }}><Search size={16} /> <span>Quick navigation</span><kbd>Ctrl K</kbd></button><button className="shell-icon theme-toggle" onClick={toggleTheme} aria-label={dark ? "Use light theme" : "Use dark theme"} title={dark ? "Use light theme" : "Use dark theme"}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button></div>
       </header>
