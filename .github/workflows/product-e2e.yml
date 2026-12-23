@@ -84,7 +84,7 @@ jobs:
             echo "FLOWPILOT_TEST_PASSWORD=${TEST_PASSWORD}"
           } >> "$GITHUB_ENV"
       - name: Build and start isolated production stack
-        run: docker compose --project-name flowpilot-e2e -f compose.production.yaml up -d --build --wait
+        run: docker compose --project-name flowpilot-e2e -f compose.production.yaml up -d --build
       - name: Bootstrap synthetic owner account
         env:
           TEST_PASSWORD: "Synthetic-flowpilot-ci-2026!"
