@@ -137,7 +137,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (!mobileNav && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault(); setSearch(""); setDialog((prior) => prior === "search" ? null : "search");
       }
       if (!mobileNav) return;
@@ -195,13 +195,13 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
     <aside ref={mobileNavRef} className="product-sidebar" id="workspace-navigation" role={mobileNav ? "dialog" : undefined} aria-modal={mobileNav ? true : undefined} aria-label={mobileNav ? "Workspace navigation menu" : undefined}>
       <div className="sidebar-brand"><Link href="/" aria-label="FlowPilot overview"><Brand /></Link><button type="button" className="shell-icon desktop-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button><button type="button" ref={mobileCloseRef} className="shell-icon mobile-toggle" onClick={() => { setMobileNav(false); mobileToggleRef.current?.focus(); }} aria-label="Close workspace menu"><X size={20} /></button></div>
       <div className="workspace-switch"><span className="workspace-avatar" aria-hidden="true">{current?.name.slice(0, 1).toUpperCase() ?? "W"}</span>
-        <div><label htmlFor="workspace-switcher">Workspace</label><select id="workspace-switcher" value={current?.id ?? ""} onChange={(event) => event.target.value === "new" ? canLeave() && setDialog("create") : switchTo(event.target.value)}>{!current && <option value="">Choose workspace</option>}{available.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}<option value="new">+ New workspace</option></select></div><ChevronDown aria-hidden="true" size={15} />
+        <div><label htmlFor="workspace-switcher">Workspace</label><select id="workspace-switcher" value={current?.id ?? ""} onChange={(event) => { const value = event.target.value; if (value === "new") { if (canLeave()) { setMobileNav(false); setDialog("create"); } } else switchTo(value); }}>{!current && <option value="">Choose workspace</option>}{available.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}<option value="new">+ New workspace</option></select></div><ChevronDown aria-hidden="true" size={15} />
       </div>
       {current && <nav className="product-nav" aria-label="Workspace navigation">{["Workspace", "Manage"].map((group) => <div className="nav-group" key={group}><span className="nav-label">{group}</span>{links.filter((item) => item.group === group).map(({ href, icon: Icon, name }) => <Link key={href} href={href} aria-label={name} aria-current={active?.href === href ? "page" : undefined} title={collapsed ? name : undefined}><Icon aria-hidden="true" size={17} /><span>{name}</span></Link>)}</div>)}</nav>}
       <div className="side-bottom">
         <button className="side-help" onClick={() => setDialog("help")} title="Help and documentation"><CircleHelp size={17} /><span>Help & documentation</span></button>
         <details className="account-menu"><summary><span className="account-avatar" aria-hidden="true">{account.email.slice(0, 1).toUpperCase()}</span><span className="account-ident"><strong>{account.email.split("@")[0]}</strong><small>{current?.role ?? "Account"}</small></span><span className="sr-only">Account menu</span><ChevronDown aria-hidden="true" size={15} /></summary>
-          <div className="account-popover"><strong>{account.email}</strong><button className="button quiet" onClick={toggleTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}{dark ? "Use light theme" : "Use dark theme"}</button><button className="button quiet" onClick={() => { if (canLeave()) onAcceptInvite(); }}><UserRoundPlus size={16} /> Accept invitation</button><button className="button quiet" onClick={() => { if (canLeave()) onLogout(); }}><LogOut size={16} /> Sign out</button></div>
+          <div className="account-popover"><strong>{account.email}</strong><button className="button quiet" onClick={toggleTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}{dark ? "Use light theme" : "Use dark theme"}</button><button className="button quiet" onClick={() => { if (canLeave()) { setMobileNav(false); onAcceptInvite(); } }}><UserRoundPlus size={16} /> Accept invitation</button><button className="button quiet" onClick={() => { if (canLeave()) { setMobileNav(false); onLogout(); } }}><LogOut size={16} /> Sign out</button></div>
         </details>
       </div>
     </aside>
