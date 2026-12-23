@@ -140,7 +140,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
         return;
       }
       if (event.key !== "Tab") return;
-      const focusable = mobileNavRef.current?.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex=\\"-1\\"])");
+      const focusable = mobileNavRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])');
       if (!focusable?.length) { event.preventDefault(); mobileCloseRef.current?.focus(); return; }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
