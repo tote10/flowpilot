@@ -537,9 +537,9 @@ try {
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
   await until(() => evaluate("document.body.style.overflow !== \"hidden\""), "mobile scroll unlock");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
-  await evaluate("document.querySelector('#workspace-navigation a').focus()");
-  await key("Tab", { code: "Tab", windowsVirtualKeyCode: 9 }, 8);
-  assert.equal(await evaluate("(() => { const controls = [...document.querySelector('#workspace-navigation').querySelectorAll('a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex=\"-1\"])')].filter((element) => element.getClientRects().length > 0 && element.getAttribute('aria-hidden') !== 'true'); return controls.at(-1) === document.activeElement; })()"), true);
+  await evaluate("(() => { const controls = [...document.querySelector('#workspace-navigation').querySelectorAll('a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex=\"-1\"])')].filter((element) => element.getClientRects().length > 0 && element.getAttribute('aria-hidden') !== 'true'); controls.at(-1)?.focus(); return controls.length > 0; })()");
+  await key("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
+  assert.equal(await evaluate("document.activeElement === document.querySelector('#workspace-navigation a')"), true);
   await key("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Open navigation");
   await evaluate("document.querySelector('button[aria-label=\"Open navigation\"]').click()");
