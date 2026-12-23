@@ -129,6 +129,13 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
   }, [mobileNav]);
 
   useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 851px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMobileNav(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault(); setSearch(""); setDialog((prior) => prior === "search" ? null : "search");
