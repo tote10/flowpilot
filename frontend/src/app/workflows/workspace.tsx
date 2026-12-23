@@ -195,7 +195,7 @@ function WorkspaceShell({ account, logoutError, onLogout, onAcceptInvite, onRese
   }
 
   return <div className={`product-shell ${collapsed ? "nav-collapsed" : ""} ${mobileNav ? "nav-open" : ""}`} onClickCapture={navigate}>
-    {mobileNav && <button type="button" className="nav-backdrop" aria-hidden="true" tabIndex={-1} aria-label="Close navigation" onClick={() => { setMobileNav(false); mobileToggleRef.current?.focus(); }} />}
+    {mobileNav && <button type="button" className="nav-backdrop" tabIndex={-1} aria-label="Close navigation" onClick={() => { setMobileNav(false); mobileToggleRef.current?.focus(); }} />}
     <a className="skip-link" href="#workspace-main">Skip to content</a>
     <aside ref={mobileNavRef} className="product-sidebar" id="workspace-navigation" role={mobileNav ? "dialog" : undefined} aria-modal={mobileNav ? true : undefined} aria-label={mobileNav ? "Workspace navigation menu" : undefined}>
       <div className="sidebar-brand"><Link href="/" aria-label="FlowPilot overview"><Brand /></Link><button type="button" className="shell-icon desktop-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button><button type="button" ref={mobileCloseRef} className="shell-icon mobile-toggle" onClick={() => { setMobileNav(false); mobileToggleRef.current?.focus(); }} aria-label="Close workspace menu"><X size={20} /></button></div>
