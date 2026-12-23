@@ -1,0 +1,124 @@
+name: Product browser rehearsal
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "examples/**"
+      - "compose.production.yaml"
+      - "deploy/**"
+      - ".github/workflows/product-e2e.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "examples/**"
+      - "compose.production.yaml"
+      - "deploy/**"
+      - ".github/workflows/product-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flowpilot-product-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Check browser availability
+        run: google-chrome --version
+      - name: Create isolated installation secrets and test account
+        env:
+          TEST_PASSWORD: "Synthetic-flowpilot-ci-2026!"
+        run: |
+          mkdir -p deploy/secrets "${RUNNER_TEMP}/flowpilot-e2e"
+          umask 077
+          openssl rand -hex 32 > deploy/secrets/postgres_password
+          openssl rand -hex 32 > deploy/secrets/bootstrap_token
+          openssl rand -hex 32 > deploy/secrets/metrics_token
+          python3 - <<'PY'
+          import base64
+          import secrets
+          from pathlib import Path
+          Path("deploy/secrets/credential_key").write_text(
+              base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+          )
+          Path("deploy/secrets/smtp_password").write_text("")
+          PY
+          chmod 0444 deploy/secrets/*
+          cat > .env <<'EOF'
+          FLOWPILOT_DOMAIN=localhost
+          FLOWPILOT_ORIGIN=https://localhost
+          FLOWPILOT_PROXY_IP=172.31.249.2
+          FLOWPILOT_PROXY_SUBNET=172.31.249.0/24
+          FLOWPILOT_APP_IP_RANGE=172.31.249.128/25
+          EOF
+          TEST_EMAIL=operator@example.test
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          Path(os.environ["RUNNER_TEMP"] + "/flowpilot-e2e/account.json").write_text(
+              json.dumps({"email": "operator@example.test", "password": os.environ["TEST_PASSWORD"]})
+          )
+          PY
+          {
+            echo "FLOWPILOT_TEST_ORIGIN=https://localhost"
+            echo "FLOWPILOT_TEST_ACCOUNT=${RUNNER_TEMP}/flowpilot-e2e/account.json"
+            echo "FLOWPILOT_SCREENSHOTS=${RUNNER_TEMP}/flowpilot-e2e/screenshots"
+            echo "FLOWPILOT_CHROME_NO_SANDBOX=1"
+            echo "FLOWPILOT_CHROME_LOCAL_CA=1"
+            echo "FLOWPILOT_SKIP_OCR=1"
+            echo "FLOWPILOT_VERIFY_LOCAL_DETAILS=1"
+            echo "FLOWPILOT_TEST_PASSWORD=${TEST_PASSWORD}"
+          } >> "$GITHUB_ENV"
+      - name: Build and start isolated production stack
+        run: docker compose --project-name flowpilot-e2e -f compose.production.yaml up -d --build --wait
+      - name: Bootstrap synthetic owner account
+        env:
+          TEST_PASSWORD: "Synthetic-flowpilot-ci-2026!"
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --insecure --silent --fail https://localhost/api/v1/health/ready >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --insecure --fail --show-error --silent \
+            -X POST https://localhost/api/v1/auth/bootstrap \
+            -H "Origin: https://localhost" \
+            -H "X-FlowPilot-CSRF: 1" \
+            -H "X-Bootstrap-Token: $(cat deploy/secrets/bootstrap_token)" \
+            -H "Content-Type: application/json" \
+            --data "$(python3 -c 'import json,os; print(json.dumps({"email":"operator@example.test","password":os.environ["TEST_PASSWORD"]}))')"
+      - name: Run full product browser rehearsal
+        working-directory: frontend
+        run: node tests/product-browser.mjs
+      - name: Capture service logs
+        if: always()
+        run: docker compose --project-name flowpilot-e2e -f compose.production.yaml logs --no-color > "${RUNNER_TEMP}/flowpilot-e2e/compose.log" 2>&1 || true
+      - name: Stop isolated installation and remove secrets
+        if: always()
+        run: |
+          docker compose --project-name flowpilot-e2e -f compose.production.yaml down --volumes --remove-orphans || true
+          rm -f .env
+          rm -rf deploy/secrets
+      - name: Upload browser evidence and service logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowpilot-browser-rehearsal
+          path: ${{ runner.temp }}/flowpilot-e2e/
+          if-no-files-found: warn
+          retention-days: 14
