@@ -16,7 +16,7 @@ function load(relative, resolve = require) {
 }
 const api = load("../src/app/workflows/api.ts");
 const ui = { exports: load("../src/app/product/ui.tsx", (name) => name === "../workflows/api" ? api : require(name)) };
-const { Failure, Pages, State, Status, elapsed, formatBytes } = ui.exports;
+const { Failure, Pages, State, Status, dateTime, elapsed, formatBytes } = ui.exports;
 const { takeSseFrames } = api;
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
@@ -114,4 +114,12 @@ test("mobile navigation is a modal drawer with a focus boundary and backdrop", (
   assert.match(shell, /className="nav-backdrop" tabIndex=\{-1\} aria-label="Close navigation"/);
   assert.match(styles, /\.nav-open \.product-sidebar \{ display: flex; \}/);
   assert.match(styles, /\.nav-backdrop \{ display: block; position: fixed;/);
+});
+
+
+test("dashboard timestamps fall back safely for missing or malformed values", () => {
+  assert.equal(dateTime(null), "—");
+  assert.equal(dateTime(""), "—");
+  assert.equal(dateTime("not-a-timestamp"), "—");
+  assert.doesNotMatch(dateTime("2026-12-24T10:00:00.000Z"), /Invalid Date/);
 });
