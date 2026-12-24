@@ -68,7 +68,10 @@ export function dateTime(value: string | null) {
 
 export function elapsed(start: string | null, end: string | null) {
   if (!start || !end) return "—";
-  const seconds = Math.max(0, (Date.parse(end) - Date.parse(start)) / 1000);
+  const startTime = Date.parse(start);
+  const endTime = Date.parse(end);
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) return "—";
+  const seconds = Math.max(0, (endTime - startTime) / 1000);
   return seconds < 1 ? `${Math.round(seconds * 1000)} ms` : seconds < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
 }
 

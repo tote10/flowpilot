@@ -44,6 +44,8 @@ test("dashboard file and execution units distinguish missing data and small valu
   assert.equal(formatBytes(10 * 1024 ** 2), "10 MiB");
   assert.equal(formatBytes(1500), "1.5 KiB");
   assert.equal(elapsed(null, null), "—");
+  assert.equal(elapsed("not-a-timestamp", "2026-12-11T09:00:00.000Z"), "—");
+  assert.equal(elapsed("2026-12-11T09:00:00.000Z", "invalid"), "—");
   assert.equal(elapsed("2026-12-11T09:00:00.000Z", "2026-12-11T09:00:00.400Z"), "400 ms");
   assert.equal(elapsed("2026-12-11T09:00:00.000Z", "2026-12-11T09:01:41.000Z"), "1m 41s");
 });
