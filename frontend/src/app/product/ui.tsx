@@ -5,6 +5,18 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ApiError } from "../workflows/api";
 
+export function readLocalPreference(key: string) {
+  if (typeof window === "undefined") return null;
+  try { return window.localStorage.getItem(key); }
+  catch { return null; }
+}
+
+export function writeLocalPreference(key: string, value: string) {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(key, value); }
+  catch { /* Storage may be disabled by browser privacy settings. */ }
+}
+
 export function Heading({ title, description, actions }: { title: string; description: string; actions?: ReactNode }) {
   return <header className="product-heading"><div><h1>{title}</h1><p>{description}</p></div>{actions && <div className="inline-actions">{actions}</div>}</header>;
 }

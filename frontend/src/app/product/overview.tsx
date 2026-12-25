@@ -6,12 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, ArrowRight, CalendarClock, ChevronRight, CircleAlert, FileText, LayoutTemplate, Plus } from "lucide-react";
 import type { Workspace } from "../workflows/api";
 import { productApi } from "./api";
-import { ButtonLink, Failure, Heading, Load, State, Status, dateTime, formatBytes } from "./ui";
+import { ButtonLink, Failure, Heading, Load, State, Status, dateTime, formatBytes, readLocalPreference, writeLocalPreference } from "./ui";
 
 export function Overview({ workspace }: { workspace: Workspace }) {
   const api = productApi(workspace.id);
   const checklistKey = `flowpilot-checklist-${workspace.id}`;
-  const [skip, setSkip] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(checklistKey) === "hidden");
+  const [skip, setSkip] = useState(() => readLocalPreference(checklistKey) === "hidden");
   const [failedOnly, setFailedOnly] = useState(false);
   const stats = useQuery({ queryKey: ["stats", workspace.id], queryFn: api.stats, refetchInterval: 20_000 });
   const runs = useQuery({ queryKey: ["recent-runs", workspace.id, failedOnly], queryFn: () => api.executions(8, 0, failedOnly ? "failed" : undefined), refetchInterval: 15_000 });
@@ -27,7 +27,7 @@ export function Overview({ workspace }: { workspace: Workspace }) {
     ["File storage", stats.data ? formatBytes(stats.data.stored_bytes) : undefined, stats.data ? `${stats.data.stored_files} active files` : "Active files", "/files"],
   ] as const;
   function skipGuide(hidden: boolean) {
-    window.localStorage.setItem(checklistKey, hidden ? "hidden" : "shown");
+    writeLocalPreference(checklistKey, hidden ? "hidden" : "shown");
     setSkip(hidden);
   }
   return <div className="product-page overview">
