@@ -10,51 +10,84 @@ Small teams repeatedly receive CSV exports that need the same cleanup before the
 
 Using the existing FlowPilot Data Studio workflow, a customer can:
 
-1. Upload a CSV file.
-2. Inspect automatically detected columns.
-3. Filter records using a selected column and value.
-4. Trim text fields.
-5. Deduplicate records using a chosen key.
-6. Select the output columns.
-7. Preview, save and run the workflow.
-8. Export the result as CSV.
+1. Upload a CSV or one XLSX workbook and choose a worksheet.
+2. Inspect automatically detected columns and preview records.
+3. Filter records using agreed column and value rules.
+4. Trim or normalize text fields.
+5. Remove duplicate records using a chosen key.
+6. Select and order the output columns.
+7. Preview, save and run the reusable workflow.
+8. Export and download the result as CSV.
 
-The repository's synthetic demo uses three input records and produces one validated output record. Follow [the demo walkthrough](../examples/DEMO.md#data-studio).
+The workflow uses FlowPilot's local parser and worker; this cleanup path does not require an external provider. A saved workflow can be reopened and run with another compatible workspace file.
 
 ## Initial paid-pilot scope
 
-**Proposed introductory price: US$35 for one narrowly scoped workflow**, subject to reviewing a representative, non-sensitive sample and agreeing the exact acceptance criteria before work starts.
+**Proposed introductory price: US$35 for one narrowly scoped workflow**, after reviewing a representative, non-sensitive sample and agreeing the exact acceptance criteria.
 
 Included:
-- One customer-provided CSV format.
+
+- One customer-provided CSV format or one worksheet from an XLSX workbook.
 - One configured sequence of supported cleanup steps.
 - One expected-output example and a basic validation checklist.
-- A short handover note explaining how to run the workflow.
+- A short handover note explaining how to run the saved workflow again.
 
 Not included:
-- Multi-file Excel workbook consolidation unless separately verified and scoped.
+
+- Multi-file consolidation or workbook consolidation.
 - Scanned-PDF OCR, accounting integrations or live third-party credentials.
 - Hosting, cloud subscriptions, paid APIs or infrastructure.
 - Guaranteed delivery dates, uptime, support response times or an SLA.
 - Transfer of FlowPilot core source code or exclusive ownership.
 
+## Repeatable synthetic example
+
+Use [first-customer-cleanup.csv](../examples/samples/first-customer-cleanup.csv). It has eight records, whitespace and case differences, two duplicate email keys, one inactive record, one empty email, an empty optional note, punctuation in headings and a Unicode name. Apply these steps in order:
+
+- Trim and lowercase `Customer Email`.
+- Trim `Full name (preferred)`.
+- Trim and lowercase `Status`.
+- Keep `Status` equal to `active`.
+- Keep `Customer Email` not equal to an empty string.
+- Remove duplicates by `Customer Email`.
+- Select `Customer Email` and `Full name (preferred)` in that order.
+
+The expected output is [first-customer-cleanup.expected.csv](../examples/samples/first-customer-cleanup.expected.csv): eight input records and four output records, with the first row for each normalized email kept. Save the workflow as **First-customer CSV cleanup**. The same cleanup is covered against CSV and a selected XLSX worksheet in the backend regression.
+
 ## Acceptance checks
 
-Before accepting a pilot, agree on a synthetic or redacted sample and expected output. Verify:
+Before accepting a customer pilot, agree on a synthetic or redacted sample and expected output. Verify:
+
 - output row count;
 - selected column names and order;
 - filter behavior;
-- trimming behavior;
-- deduplication key and retained-record rule;
-- exported file opens and matches the expected result.
+- trimming and normalization behavior;
+- deduplication key and which record is retained;
+- exported file opens and matches the expected result;
+- the saved workflow can run again with a compatible file.
 
-Customer data must not be sent until a suitable deployment, access controls, retention and data-handling arrangements have been agreed.
+## Verified product boundaries
 
-## Commercial and IP boundary
+- Data Studio supports CSV, XLSX and flat JSON input. This service scope accepts one CSV or one selected worksheet from one XLSX workbook and returns one CSV. JSON and multi-file processing are outside the initial offer.
+- The default upload limit is 10 MiB per file. Generated output is limited to 64 MiB. A worker run has a 180-second ceiling, each processed record has a 1 MiB limit, and the workflow supports up to 50 columns and 24 processing steps. Confirm the installation's configured limits before accepting a file.
+- CSV supports common comma, semicolon, tab and pipe delimiters and UTF-8, BOM-marked UTF-16/32 and Windows-1252 fallback. Encoding detection is best-effort; verify the preview before export.
+- A zero-byte upload is rejected. A header-only CSV is accepted and can export its header with zero records. Malformed quoting, inconsistent row widths and duplicate headings fail with a clear error; no partial export is published.
+- Missing values remain empty unless an explicit operation handles them. The quality panel counts empty cells and flags leading or trailing whitespace; trim a key before blank filtering or deduplication. Blank cells in CSV and XLSX are treated alike by equality and inequality filters.
+- Dedupe compares exact typed values after preceding operations and keeps the first occurrence. Normalize case and whitespace first when those differences should count as the same key. `Require values` reports an error for a missing value; it does not silently discard that record.
+- Preview is sampled (up to 500 records). Full-file counts and output are produced by **Run and export**. Validate the final downloaded file, especially when rules depend on ambiguous business meanings.
+- Confirm retention and deletion timing before customer upload. The local default file-retention period is seven days and is configurable by the installation owner.
 
-This is a proposed service scope, not a signed agreement. FlowPilot's reusable core, orchestration engine, connectors and general improvements remain the developer's intellectual property. The customer retains its source data and agreed business outputs. Any customer-specific extension and its rights must be described separately in a written statement of work.
+## Data handling and ownership
 
-A nonexclusive, nontransferable right to use a specified self-hosted release may be offered only under a separately signed license and order form. Third-party license obligations and the distribution review in [release acceptance](RELEASE_ACCEPTANCE.md#distribution-review) must be cleared before distributing application binaries or a self-hosted bundle.
+Customer data must not be sent until a suitable deployment, access controls, retention and data-handling arrangements have been agreed. Ask the client to remove fields that are not needed for the result. Use a dedicated workspace, restrict access, and never use customer rows in public examples, screenshots or synthetic regression fixtures.
+
+FlowPilot retains ownership of its reusable core, orchestration engine, connectors and general improvements. The customer retains its source data and agreed business outputs. Any customer-specific extension and its rights must be described separately in a written statement of work.
+
+This is a proposed service scope, not a signed agreement. A nonexclusive, nontransferable right to use a specified self-hosted release may be offered only under a separately signed license and order form. Review the [release distribution obligations](RELEASE_ACCEPTANCE.md#distribution-review) before distributing application binaries or a self-hosted bundle.
+
+## Local demonstration
+
+Follow the [backend setup](../backend/README.md) and [frontend setup](../frontend/README.md). Then use **Templates → Clean a customer CSV** for the original short demo, or open **Data Studio** and follow the synthetic example above. The browser rehearsal is `frontend/tests/product-browser.mjs`; set `FLOWPILOT_STUDIO_ONLY=1`, `FLOWPILOT_TEST_ORIGIN`, `FLOWPILOT_API_ORIGIN`, and `FLOWPILOT_TEST_ACCOUNT` for an isolated loopback installation. It compares the complete downloaded CSV with the expected fixture and verifies the saved workflow can be run again.
 
 ## Next step
 

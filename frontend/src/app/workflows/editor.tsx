@@ -34,6 +34,16 @@ const actionDefaults: Record<Exclude<NodeKind, "trigger">, WorkflowNode["config"
   subworkflow: { workflow_id: "", version: 1, output_node: "", input: "{{input}}" },
 };
 
+function inputFileKeys(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) => {
+    const match = (key === "file_id" || key.endsWith("_file_id")) && typeof child === "string"
+      ? /^\{\{input\.([a-zA-Z0-9_-]+)\}\}$/.exec(child)
+      : null;
+    return [...(match ? [match[1]] : []), ...inputFileKeys(child)];
+  });
+}
+
 export function WorkflowEditor({
   workspaceId, readOnly, canListCredentials, workflow, initial, example, onSaved, onDeleted, onDirty,
 }: {
@@ -366,15 +376,7 @@ export function WorkflowEditor({
         <RunDialog
           busy={busy}
           workspaceId={workspaceId}
-          fileInputs={workflow ? [...new Set(workflow.definition.nodes.flatMap((node) => {
-            const params = node.config.params;
-            if (!params || Array.isArray(params) || typeof params !== "object") return [];
-            return ["file_id", "logo_file_id"].flatMap((key) => {
-              const value = params[key];
-              const match = typeof value === "string" ? /^\{\{input\.([a-zA-Z0-9_-]+)\}\}$/.exec(value) : null;
-              return match ? [match[1]] : [];
-            });
-          }))] : []}
+          fileInputs={workflow ? [...new Set(workflow.definition.nodes.flatMap((node) => inputFileKeys(node.config.params)))] : []}
           value={manualInput}
           error={error}
           onChange={setManualInput}

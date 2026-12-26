@@ -1,0 +1,9 @@
+Customer Email,Full name (preferred),Status,Lead/source
+" ADA@example.test "," Ada Lovelace "," Active ","CRM / legacy"
+ada@example.test,A. Lovelace,active,Duplicate record
+" bob@example.test ","Bob O'Neil",active,Referral
+zoe@example.test," Zoë Zhou "," ACTIVE ",Web form
+grace@example.test,Grace Hopper,inactive,Suppression list
+,No Email,active,Manual review
+li@example.test,Li Wei,active,
+li@example.test,Li Wei,active,Repeat

@@ -210,7 +210,9 @@ def predicate(
         def match(row: list[Cell]) -> bool:
             current = typed(row[index], rule.type)
             if comparison in {"eq", "ne"}:
-                equal = type(current) is type(expected) and eq(current, expected)
+                equal = (blank(current) and blank(expected)) or (
+                    type(current) is type(expected) and eq(current, expected)
+                )
                 return equal if comparison == "eq" else not equal
             if blank(current) or blank(expected):
                 return False

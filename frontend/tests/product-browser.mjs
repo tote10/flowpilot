@@ -9,6 +9,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const origin = process.env.FLOWPILOT_TEST_ORIGIN;
 const accountPath = process.env.FLOWPILOT_TEST_ACCOUNT;
 if (!origin || !accountPath) throw new Error("Set FLOWPILOT_TEST_ORIGIN and FLOWPILOT_TEST_ACCOUNT for an isolated installation.");
+const apiOrigin = process.env.FLOWPILOT_API_ORIGIN ?? new URL(origin).origin.replace(/:3000$/, ":8000");
 const address = new URL(origin);
 if (!["localhost", "127.0.0.1", "[::1]"].includes(address.hostname)) throw new Error("The browser rehearsal requires a loopback origin.");
 const fixture = JSON.parse(await fs.readFile(accountPath, "utf8"));
@@ -160,6 +161,46 @@ try {
     await click("Data studio", ".product-nav a");
     await seen("Input dataset");
     await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "data upload ready");
+    const cleanupInput = await fs.readFile(new URL("../../examples/samples/first-customer-cleanup.csv", import.meta.url), "utf8");
+    await evaluate(`(() => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([${quote(cleanupInput)}], "first-customer-cleanup.csv"));
+      document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    })()`);
+    await seen("8 records · 4 columns"); await seen("Input preview"); await shot("first-customer-input");
+    const addStudioStep = async (operation) => {
+      await click("Add step");
+      if (operation !== "filter") await fill("Operation", operation);
+    };
+    await addStudioStep("normalize"); await fill("Column", "Customer Email"); await fill("Text operation", "trim");
+    await addStudioStep("normalize"); await fill("Column", "Customer Email"); await fill("Text operation", "lower");
+    await addStudioStep("normalize"); await fill("Column", "Full name (preferred)"); await fill("Text operation", "trim");
+    await addStudioStep("normalize"); await fill("Column", "Status"); await fill("Text operation", "trim");
+    await addStudioStep("normalize"); await fill("Column", "Status"); await fill("Text operation", "lower");
+    await addStudioStep("filter"); await fill("Column", "Status"); await fill("Compare as", "text"); await fill("Comparison", "eq"); await fill("Value", "active");
+    await addStudioStep("filter"); await fill("Column", "Customer Email"); await fill("Compare as", "text"); await fill("Comparison", "ne"); await fill("Value", "");
+    await addStudioStep("deduplicate"); await fill("Column 1", "Customer Email");
+    await addStudioStep("select"); await click("Add column"); await fill("Column 2", "Full name (preferred)");
+    await click("Preview result"); await seen("Preview used 8 input records and produced 4 sample results."); await shot("first-customer-preview");
+    await fill("Export format", "csv"); await fill("Output filename", "first-customer-cleaned"); await fill("Reusable workflow name", "First-customer CSV cleanup");
+    await click("Run and export"); await runStatus("succeeded"); await seen("first-customer-cleaned.csv");
+    await click("Download");
+    const cleaned = await until(async () => fs.readFile(path.join(downloads, "first-customer-cleaned.csv"), "utf8"), "first-customer CSV download");
+    const cleanupExpected = (await fs.readFile(new URL("../../examples/samples/first-customer-cleanup.expected.csv", import.meta.url), "utf8")).replace(/\r?\n/g, "\r\n");
+    assert.equal(cleaned, cleanupExpected);
+    await shot("first-customer-result");
+    pass("Customer cleanup upload, dynamic columns, preview, filters, text trimming, key deduplication, column selection and exact CSV export");
+    await navigate("/workflows"); await seen("First-customer CSV cleanup");
+    await click("First-customer CSV cleanup", "a strong"); await seen("First-customer CSV cleanup");
+    await click("Run"); await seen("Run workflow");
+    await until(() => evaluate(`Boolean(Array.from(${labelTarget("Input file")}?.options ?? []).find(option => option.text === "first-customer-cleanup.csv"))`), "saved workflow file choices");
+    const cleanupFileId = await evaluate(`Array.from(${labelTarget("Input file")}?.options ?? []).find(option => option.text === "first-customer-cleanup.csv")?.value`);
+    await fill("Input file", cleanupFileId); await click("Start execution"); await seen("Execution details");
+    await until(() => evaluate("document.querySelector('.run-summary')?.textContent.toLowerCase().includes('succeeded')"), "saved workflow execution succeeded");
+    pass("Saved cleanup workflow can be reopened and rerun with a workspace CSV");
+
+    await click("Data studio", ".product-nav a"); await seen("Input dataset");
+    await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "data upload ready after saved workflow rerun");
     await evaluate(`(() => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(["rack,magnitude,note\\nÅ,2,keep\\nB,1,skip\\n"], "studio-sample.csv"));
@@ -263,7 +304,7 @@ try {
     assert.equal(await evaluate("Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Run email workflow')?.disabled"), true);
     pass("Email setup requires a credential and explicit recipient confirmation");
     const recoveryId = await evaluate(`(async () => {
-      const base = location.origin.replace(/:3000$/, ":8000") + "/api/v1";
+      const base = ${quote(apiOrigin)} + "/api/v1";
       const workspace = document.querySelector("#workspace-switcher").value;
       const headers = {"Content-Type":"application/json","X-FlowPilot-CSRF":"1","X-Workspace-Id":workspace};
       const options = {method:"POST", credentials:"include", headers};
@@ -342,7 +383,7 @@ try {
   await shot("02-template-library");
   if (process.env.FLOWPILOT_VERIFY_LOCAL_DETAILS === "1") {
   const templatesOk = await evaluate(`(async () => {
-    const api = location.origin.replace(/:3000$/, ":8000") + "/api/v1";
+    const api = ${quote(apiOrigin)} + "/api/v1";
     const catalog = await fetch(api + "/templates", {credentials:"include"}).then(r => r.json());
     const results = await Promise.all(catalog.map(async item => {
       const response = await fetch(api + "/templates/" + item.id, {credentials:"include"});

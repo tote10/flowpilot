@@ -2,6 +2,7 @@ import csv
 import io
 import json
 from contextlib import contextmanager
+from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
@@ -12,6 +13,8 @@ from backend.engine.executor import NodeError
 from backend.integrations.sdk import ConnectorContext, StoredArtifact
 from backend.integrations.studio import StudioRun, run_studio
 from backend.integrations.studio_source import StudioSource, profile
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
 
 def fixture_context(files: dict, output: dict, **options) -> ConnectorContext:
@@ -149,6 +152,115 @@ def test_global_join_deduplication_and_grouped_summary():
         for name, parity in [("North", 1), ("South", 0)]
     }
     assert {row["unit"]: row for row in json.loads(output["summary.json"])} == expected
+
+
+@pytest.mark.parametrize("format", ["csv", "xlsx"])
+def test_first_customer_cleanup_sample_exports_exact_csv(format):
+    identifier = uuid4()
+    input_path = EXAMPLES / "samples/first-customer-cleanup.csv"
+    if format == "csv":
+        payload = input_path.read_bytes()
+        sheet = None
+    else:
+        with input_path.open(newline="", encoding="utf-8") as stream:
+            records = list(csv.reader(stream))
+        workbook = Workbook()
+        workbook.active.title = "Empty"
+        worksheet = workbook.create_sheet("Customers")
+        for record in records:
+            worksheet.append(record)
+        payload_stream = io.BytesIO()
+        workbook.save(payload_stream)
+        payload = payload_stream.getvalue()
+        sheet = "Customers"
+    files = {identifier: payload}
+    output = {}
+    context = fixture_context(files, output)
+    source = StudioSource(file_id=identifier, format=format, sheet=sheet)
+    metadata = profile(source, context)
+    columns = {column["name"]: column for column in metadata["columns"]}
+    assert metadata["total"] == 8
+    assert columns["Customer Email"]["missing"] == 1
+    assert columns["Lead/source"]["missing"] == 1
+    assert "Full name (preferred)" in columns
+
+    operations = [
+        {"operation": "normalize", "column": "Customer Email", "normalization": "trim"},
+        {
+            "operation": "normalize",
+            "column": "Customer Email",
+            "normalization": "lower",
+        },
+        {
+            "operation": "normalize",
+            "column": "Full name (preferred)",
+            "normalization": "trim",
+        },
+        {"operation": "normalize", "column": "Status", "normalization": "trim"},
+        {"operation": "normalize", "column": "Status", "normalization": "lower"},
+        {
+            "operation": "filter",
+            "condition": {
+                "mode": "all",
+                "conditions": [
+                    {
+                        "column": "Status",
+                        "comparison": "eq",
+                        "type": "text",
+                        "value": "active",
+                    }
+                ],
+            },
+        },
+        {
+            "operation": "filter",
+            "condition": {
+                "mode": "all",
+                "conditions": [
+                    {
+                        "column": "Customer Email",
+                        "comparison": "ne",
+                        "type": "text",
+                        "value": "",
+                    }
+                ],
+            },
+        },
+        {"operation": "deduplicate", "columns": ["Customer Email"]},
+        {"operation": "select", "columns": ["Customer Email", "Full name (preferred)"]},
+    ]
+    result = run_studio(
+        StudioRun(
+            source=source,
+            operations=operations,
+            output="csv",
+            filename="first-customer-cleaned.csv",
+        ),
+        context,
+    )
+    assert (result.input_count, result.output_count) == (8, 4)
+    expected = (EXAMPLES / "samples/first-customer-cleanup.expected.csv").read_bytes()
+    assert output["first-customer-cleaned.csv"] == expected.replace(b"\n", b"\r\n")
+
+
+def test_header_only_csv_profiles_and_exports_without_records():
+    identifier = uuid4()
+    output = {}
+    source = StudioSource(file_id=identifier, format="csv")
+    context = fixture_context({identifier: b"Customer Email,Full Name\r\n"}, output)
+
+    metadata = profile(source, context)
+    result = run_studio(
+        StudioRun(source=source, output="csv", filename="empty-export.csv"), context
+    )
+
+    assert metadata["total"] == 0
+    assert [column["name"] for column in metadata["columns"]] == [
+        "Customer Email",
+        "Full Name",
+    ]
+    assert (result.input_count, result.output_count) == (0, 0)
+    assert output["empty-export.csv"] == b"Customer Email,Full Name\r\n"
 
 
 def test_xlsx_worksheets_and_json_schema_union_round_trip():
