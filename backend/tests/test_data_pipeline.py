@@ -67,6 +67,76 @@ def test_general_pipeline_with_typed_nested_conditions_and_calculation(
     assert original[1] == [" A ", "2", True]
 
 
+def test_deduplicate_preserves_ambiguous_composite_keys_and_types(context):
+    rows = [
+        ["key", "region", "label"],
+        [None, "north", "none one"],
+        [None, "north", "none two"],
+        ["", "north", "empty one"],
+        ["", "north", "empty two"],
+        ["   ", "north", "spaces one"],
+        ["   ", "north", "spaces two"],
+        ["alpha", None, "missing one"],
+        ["alpha", None, "missing two"],
+        [7, "west", "number"],
+        ["7", "west", "text"],
+        ["alpha", "east", "composite first"],
+        ["alpha", "south", "composite distinct"],
+        ["alpha", "east", "composite duplicate"],
+    ]
+
+    result = CONNECTORS["table.pipeline"].invoke(
+        {
+            "rows": rows,
+            "operations": [{"operation": "deduplicate", "columns": ["key", "region"]}],
+        },
+        context,
+    )
+
+    assert (result["input_count"], result["output_count"]) == (13, 12)
+    assert [row[2] for row in result["rows"][1:]] == [
+        "none one",
+        "none two",
+        "empty one",
+        "empty two",
+        "spaces one",
+        "spaces two",
+        "missing one",
+        "missing two",
+        "number",
+        "text",
+        "composite first",
+        "composite distinct",
+    ]
+
+
+def test_deduplicate_observes_trim_step_order(context):
+    rows = [["key", "id"], [" Ada ", 1], ["Ada", 2]]
+    trim_then_deduplicate = CONNECTORS["table.pipeline"].invoke(
+        {
+            "rows": rows,
+            "operations": [
+                {"operation": "normalize", "column": "key", "normalization": "trim"},
+                {"operation": "deduplicate", "columns": ["key"]},
+            ],
+        },
+        context,
+    )
+    deduplicate_then_trim = CONNECTORS["table.pipeline"].invoke(
+        {
+            "rows": rows,
+            "operations": [
+                {"operation": "deduplicate", "columns": ["key"]},
+                {"operation": "normalize", "column": "key", "normalization": "trim"},
+            ],
+        },
+        context,
+    )
+
+    assert trim_then_deduplicate["rows"] == [["key", "id"], ["Ada", 1]]
+    assert deduplicate_then_trim["rows"] == [["key", "id"], ["Ada", 1], ["Ada", 2]]
+
+
 def test_invalid_columns_and_numbers_identify_operation(context):
     with pytest.raises(NodeError, match=r"Operation 1 \(rename\): Unknown column"):
         CONNECTORS["table.pipeline"].invoke(

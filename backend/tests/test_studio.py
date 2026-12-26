@@ -1,3 +1,4 @@
+import codecs
 import csv
 import io
 import json
@@ -39,6 +40,216 @@ def fixture_context(files: dict, output: dict, **options) -> ConnectorContext:
         save_stream=save_stream,
         **options,
     )
+
+
+@pytest.mark.parametrize("delimiter", [",", ";", "\t", "|"])
+def test_explicit_csv_delimiter_overrides_detection(delimiter):
+    identifier = uuid4()
+    content = f"first{delimiter}second\nleft{delimiter}right\n".encode()
+    source = StudioSource(file_id=identifier, format="csv", delimiter=delimiter)
+
+    metadata = profile(source, fixture_context({identifier: content}, {}))
+
+    assert metadata["delimiter"] == delimiter
+    assert [column["name"] for column in metadata["columns"]] == ["first", "second"]
+    assert metadata["rows"] == [["left", "right"]]
+
+
+def test_explicit_delimiter_resolves_an_ambiguous_sample_and_single_column_is_supported():
+    ambiguous_id, single_id = uuid4(), uuid4()
+    files = {
+        ambiguous_id: b"first,second;code\nAda,North;A1\n",
+        single_id: b"customer\nAda\nBob\n",
+    }
+    comma = profile(
+        StudioSource(file_id=ambiguous_id, format="csv", delimiter=","),
+        fixture_context(files, {}),
+    )
+    semicolon = profile(
+        StudioSource(file_id=ambiguous_id, format="csv", delimiter=";"),
+        fixture_context(files, {}),
+    )
+    single = profile(
+        StudioSource(file_id=single_id, format="csv"), fixture_context(files, {})
+    )
+
+    assert [column["name"] for column in comma["columns"]] == ["first", "second;code"]
+    assert [column["name"] for column in semicolon["columns"]] == [
+        "first,second",
+        "code",
+    ]
+    assert [column["name"] for column in single["columns"]] == ["customer"]
+    assert single["delimiter"] == ","
+
+
+def test_csv_short_rows_are_padded_blank_lines_skipped_and_trailing_empty_fields_kept():
+    identifier = uuid4()
+    output = {}
+    context = fixture_context(
+        {identifier: b"id,name,note\n1,Ada,\n\n2,Bob,\n3,Li\n"}, output
+    )
+    source = StudioSource(file_id=identifier, format="csv")
+
+    result = run_studio(
+        StudioRun(source=source, output="json", filename="ragged.json"), context
+    )
+
+    assert result.input_count == result.output_count == 3
+    assert json.loads(output["ragged.json"]) == [
+        {"id": "1", "name": "Ada", "note": ""},
+        {"id": "2", "name": "Bob", "note": ""},
+        {"id": "3", "name": "Li", "note": None},
+    ]
+
+
+def test_csv_extra_field_reports_record_number_and_does_not_export():
+    identifier = uuid4()
+    output = {}
+    context = fixture_context({identifier: b"id,name\n1,Ada,\n"}, output)
+    source = StudioSource(file_id=identifier, format="csv")
+
+    with pytest.raises(
+        NodeError, match=r"Record 1 contains 3 values; expected at most 2 columns"
+    ):
+        run_studio(StudioRun(source=source, output="csv", filename="bad.csv"), context)
+
+    assert not output
+
+
+@pytest.mark.parametrize(
+    ("content", "encoding", "expected_encoding", "expected_value"),
+    [
+        ("name\nZoë\n".encode(), None, "utf-8", "Zoë"),
+        (
+            codecs.BOM_UTF8 + "name\nZoë\n".encode(),
+            None,
+            "utf-8-sig",
+            "Zoë",
+        ),
+        (
+            codecs.BOM_UTF16_LE + "name\nZoë\n".encode("utf-16-le"),
+            None,
+            "utf-16",
+            "Zoë",
+        ),
+        (
+            codecs.BOM_UTF16_BE + "name\nZoë\n".encode("utf-16-be"),
+            None,
+            "utf-16",
+            "Zoë",
+        ),
+        (
+            codecs.BOM_UTF32_LE + "name\nZoë\n".encode("utf-32-le"),
+            None,
+            "utf-32",
+            "Zoë",
+        ),
+        (
+            codecs.BOM_UTF32_BE + "name\nZoë\n".encode("utf-32-be"),
+            None,
+            "utf-32",
+            "Zoë",
+        ),
+        ("name\nJosé\n".encode("cp1252"), "cp1252", "cp1252", "José"),
+    ],
+)
+def test_csv_supported_encodings_are_detected_or_explicit(
+    content, encoding, expected_encoding, expected_value
+):
+    identifier = uuid4()
+    source = StudioSource(file_id=identifier, format="csv", encoding=encoding)
+
+    metadata = profile(source, fixture_context({identifier: content}, {}))
+
+    assert metadata["encoding"] == expected_encoding
+    assert metadata["rows"] == [[expected_value]]
+
+
+@pytest.mark.parametrize(
+    "content,reason",
+    [
+        (b"name\nBad\xff\n", "not valid UTF-8"),
+        (b"name\nBad\x00\n", "NUL character"),
+        ("name\nBad\x00\n".encode("utf-16"), "NUL character"),
+    ],
+)
+def test_csv_rejects_malformed_encoding_and_nul_data(content, reason):
+    identifier = uuid4()
+    source = StudioSource(file_id=identifier, format="csv")
+
+    with pytest.raises(NodeError, match=reason):
+        profile(source, fixture_context({identifier: content}, {}))
+
+
+def test_studio_dedup_preserves_ambiguous_composite_keys_and_respects_operation_order():
+    identifier = uuid4()
+    records = [
+        {"key": None, "region": "north", "label": "none one"},
+        {"key": None, "region": "north", "label": "none two"},
+        {"key": "", "region": "north", "label": "empty one"},
+        {"key": "", "region": "north", "label": "empty two"},
+        {"key": "   ", "region": "north", "label": "spaces one"},
+        {"key": "   ", "region": "north", "label": "spaces two"},
+        {"key": "alpha", "region": None, "label": "missing one"},
+        {"key": "alpha", "region": None, "label": "missing two"},
+        {"key": 7, "region": "west", "label": "number"},
+        {"key": "7", "region": "west", "label": "text"},
+        {"key": "alpha", "region": "east", "label": "composite first"},
+        {"key": "alpha", "region": "south", "label": "composite distinct"},
+        {"key": "alpha", "region": "east", "label": "composite duplicate"},
+    ]
+    payload = json.dumps(records).encode()
+    output = {}
+    context = fixture_context({identifier: payload}, output)
+    source = StudioSource(file_id=identifier, format="json")
+    deduplicated = run_studio(
+        StudioRun(
+            source=source,
+            operations=[{"operation": "deduplicate", "columns": ["key", "region"]}],
+            output="json",
+            filename="deduplicated.json",
+        ),
+        context,
+    )
+
+    assert (deduplicated.input_count, deduplicated.output_count) == (13, 12)
+    assert [row["label"] for row in json.loads(output["deduplicated.json"])] == [
+        row["label"] for row in records if row["label"] != "composite duplicate"
+    ]
+
+    ordered_id = uuid4()
+    ordered_payload = json.dumps(
+        [{"key": " Ada ", "id": 1}, {"key": "Ada", "id": 2}]
+    ).encode()
+    context = fixture_context({ordered_id: ordered_payload}, output)
+    ordered_source = StudioSource(file_id=ordered_id, format="json")
+    trim_then_dedup = run_studio(
+        StudioRun(
+            source=ordered_source,
+            operations=[
+                {"operation": "normalize", "column": "key", "normalization": "trim"},
+                {"operation": "deduplicate", "columns": ["key"]},
+            ],
+            output="json",
+            filename="trim-then-dedup.json",
+        ),
+        context,
+    )
+    dedup_then_trim = run_studio(
+        StudioRun(
+            source=ordered_source,
+            operations=[
+                {"operation": "deduplicate", "columns": ["key"]},
+                {"operation": "normalize", "column": "key", "normalization": "trim"},
+            ],
+            output="json",
+            filename="dedup-then-trim.json",
+        ),
+        context,
+    )
+
+    assert trim_then_dedup.output_count == 1
+    assert dedup_then_trim.output_count == 2
 
 
 @pytest.mark.parametrize("count", [100, 999, 1000, 10000, 100000])
@@ -307,7 +518,10 @@ def test_xlsx_worksheets_and_json_schema_union_round_trip():
     "content,reason",
     [
         (b"status,status\na,b\n", "duplicated"),
-        (b"status,region\na\n", "Record 1"),
+        (
+            b"status,region\na,b,extra\n",
+            r"Record 1 contains 3 values; expected at most 2 columns",
+        ),
         (b'status,region\n"unfinished,a\n', "could not be read"),
     ],
 )

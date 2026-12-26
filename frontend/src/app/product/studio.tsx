@@ -242,7 +242,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
       {selected && inspected.isFetching && <p role="status">Reading records and detecting columns…</p>}
       {inputFile && inspected.data && <>
         <p><strong>{inputFile.filename}</strong> · {new Intl.NumberFormat().format(inputFile.size)} bytes · {inspected.data.total.toLocaleString()} {inspected.data.total === 1 ? "record" : "records"} · {sourceColumns.length} {sourceColumns.length === 1 ? "column" : "columns"}{inspected.data.encoding && ` · ${inspected.data.encoding.toUpperCase()}`}{inspected.data.delimiter && ` · ${({ ",": "Comma", ";": "Semicolon", "\t": "Tab", "|": "Pipe" } as Record<string, string>)[inspected.data.delimiter]} delimiter`}</p>
-        <PreviewTable title="Input preview" columns={sourceColumns.map(({ name, type }) => `${name} · ${human(type)}`)} rows={inspected.data.rows} count={inspected.data.total} />
+        <PreviewTable title="Input sample preview" columns={sourceColumns.map(({ name, type }) => `${name} · ${human(type)}`)} rows={inspected.data.rows} count={inspected.data.total} countLabel="input records" />
         <details><summary>Column types and data quality</summary>
           <p className="hint">Missing counts cover the full dataset. Type detection, distinct values, and duplicate counts use {inspected.data.sample_count.toLocaleString()} sampled records. Values stay unchanged until you add a conversion step.</p>
           <p>{inspected.data.sample_duplicates.toLocaleString()} duplicate records in the sample.</p>
@@ -299,11 +299,12 @@ export function Studio({ workspace }: { workspace: Workspace }) {
         })}
         <Failure error={previewKey === planKey ? studioError(preview.error) : null} />
         {previewKey === planKey && preview.data && <>
-          <PreviewTable title="Processed preview" columns={preview.data.columns.map(({ name }) => name)} rows={preview.data.rows} count={preview.data.output_count} />
-          <p role="status">Preview used {preview.data.input_count.toLocaleString()} input records and produced {preview.data.output_count.toLocaleString()} sample {preview.data.output_count === 1 ? "result" : "results"}. Full-run counts can differ for joins, sorting and summaries.</p>
+          <PreviewTable title="Processed sample preview" columns={preview.data.columns.map(({ name }) => name)} rows={preview.data.rows} count={preview.data.output_count} countLabel="sample results" />
+          <p className="hint" role="status">Sample preview processes up to 500 records from each input range and shows at most 10 processed results. This sample used {preview.data.input_count.toLocaleString()} input records and produced {preview.data.output_count.toLocaleString()} {preview.data.output_count === 1 ? "result" : "results"}. Full execution counts can differ, especially for joins, deduplication, sorting, and summaries. <strong>Run and export</strong> processes the configured range.</p>
         </>}
       </section>
       {editor && <section className="product-panel setup-form"><h2>Export</h2>
+        <p className="hint">Run and export executes the saved steps in a worker. With Advanced processing range off, it processes the complete input datasets.</p>
         <details><summary>Advanced processing range</summary>
           <label className="check-field"><input type="checkbox" checked={partial} onChange={(event) => setPartial(event.target.checked)} /> Process only a range of the first dataset</label>
           {partial && <div className="inline-actions"><label className="field">Skip input records<input type="number" min={0} value={offset} onChange={(event) => setOffset(Number(event.target.value))} /></label><label className="field">Records to process<input type="number" min={1} value={limit || ""} onChange={(event) => setLimit(Number(event.target.value))} /></label></div>}
@@ -433,8 +434,8 @@ function ValueField({ rule, column, change }: { rule: Rule; column?: ColumnProfi
   </label>;
 }
 
-function PreviewTable({ title, columns, rows, count }: { title: string; columns: string[]; rows: Json[][]; count: number }) {
-  return <section><h3>{title}</h3><p className="hint">Showing {rows.length} of {count} records.</p>
+function PreviewTable({ title, columns, rows, count, countLabel = "records" }: { title: string; columns: string[]; rows: Json[][]; count: number; countLabel?: string }) {
+  return <section><h3>{title}</h3><p className="hint">Showing {rows.length} of {count} {countLabel}.</p>
     <div className="table-scroll" tabIndex={0} aria-label={title}><table className="product-table"><thead><tr>{columns.map((column, index) => <th scope="col" key={index}>{column}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, position) => <td key={position}>{cell === null ? "—" : String(cell)}</td>)}</tr>)}</tbody></table></div>
   </section>;
 }

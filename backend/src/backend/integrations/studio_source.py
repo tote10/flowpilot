@@ -113,6 +113,15 @@ def unique_object(pairs: list[tuple[str, Cell]]) -> dict[str, Cell]:
     return result
 
 
+def csv_rows(rows: Iterator[list[str]]) -> Iterator[list[str]]:
+    for number, row in enumerate(rows, 1):
+        if any("\x00" in value for value in row):
+            raise NodeError(
+                f"CSV record {number} contains a NUL character; check the selected encoding."
+            )
+        yield row
+
+
 def csv_encoding(stream: BinaryIO, context: ConnectorContext) -> str:
     head = stream.read(4)
     stream.seek(0)
@@ -126,8 +135,10 @@ def csv_encoding(stream: BinaryIO, context: ConnectorContext) -> str:
             checkpoint(context)
             decoder.decode(chunk)
         decoder.decode(b"", final=True)
-    except UnicodeError:
-        return "cp1252"
+    except UnicodeError as error:
+        raise NodeError(
+            "CSV is not valid UTF-8. Select its encoding in CSV import settings."
+        ) from error
     finally:
         stream.seek(0)
     return "utf-8-sig" if head.startswith(codecs.BOM_UTF8) else "utf-8"
@@ -167,19 +178,25 @@ def dataset(
                 try:
                     sample = text.read(16384)
                     text.seek(0)
-                    try:
-                        delimiter = (
-                            csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
-                        )
-                    except csv.Error:
-                        first_line = sample.splitlines()[0] if sample else ""
-                        delimiter = max(
-                            ",;\t|",
-                            key=lambda choice: len(
-                                next(csv.reader([first_line], delimiter=choice))
-                            ),
-                        )
-                    rows = iter(csv.reader(text, delimiter=delimiter, strict=True))
+                    delimiter = config.delimiter
+                    if delimiter is None:
+                        try:
+                            delimiter = (
+                                csv.Sniffer()
+                                .sniff(sample, delimiters=",;\t|")
+                                .delimiter
+                            )
+                        except csv.Error:
+                            first_line = sample.splitlines()[0] if sample else ""
+                            delimiter = max(
+                                ",;\t|",
+                                key=lambda choice: len(
+                                    next(csv.reader([first_line], delimiter=choice))
+                                ),
+                            )
+                    rows = iter(
+                        csv_rows(csv.reader(text, delimiter=delimiter, strict=True))
+                    )
                     yield rows_with_header(
                         rows,
                         config.header,
@@ -268,14 +285,18 @@ def rows_with_header(
 def checked_rows(
     header: list[str], rows: Iterator[list[Cell]], context: ConnectorContext
 ) -> Iterator[list[Cell]]:
-    for number, row in enumerate(rows, 1):
+    number = 0
+    for row in rows:
+        if not row:
+            continue
+        number += 1
         if number % 512 == 1:
             checkpoint(context)
-        if len(row) != len(header):
+        if len(row) > len(header):
             raise NodeError(
-                f"Record {number} contains {len(row)} values. Expected {len(header)} columns."
+                f"Record {number} contains {len(row)} values; expected at most {len(header)} columns."
             )
-        yield row
+        yield row + [None] * (len(header) - len(row))
 
 
 def value_type(value: Cell) -> str:

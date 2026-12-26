@@ -28,6 +28,7 @@ from backend.integrations.data_pipeline import (
     SortOperation,
     apply_operation,
     blank,
+    dedup_key,
     header_index,
     predicate,
     typed,
@@ -136,20 +137,11 @@ def read_source(
         )
 
 
-def key_function(indices: list[int]) -> Callable[[str], str]:
-    def make_key(payload: str) -> str:
+def key_function(indices: list[int]) -> Callable[[str], str | None]:
+    def make_key(payload: str) -> str | None:
         row = json.loads(payload)
-        return json_line(
-            [
-                (
-                    type(row[index]).__name__,
-                    0.0
-                    if type(row[index]) is float and row[index] == 0.0
-                    else row[index],
-                )
-                for index in indices
-            ]
-        )
+        key = dedup_key(row[index] for index in indices)
+        return None if key is None else json_line(key)
 
     return make_key
 
@@ -319,7 +311,16 @@ def operation_rows(
     if isinstance(operation, ColumnOperation) and operation.operation == "deduplicate":
         indices = [header_index(header, name) for name in operation.columns]
         db.create_function("row_key", 1, key_function(indices), deterministic=True)
-        query = "SELECT payload FROM current WHERE rowid IN (SELECT min(rowid) FROM current GROUP BY row_key(payload)) ORDER BY rowid"
+        query = """
+            SELECT payload FROM current
+            WHERE row_key(payload) IS NULL
+               OR rowid IN (
+                    SELECT min(rowid) FROM current
+                    WHERE row_key(payload) IS NOT NULL
+                    GROUP BY row_key(payload)
+               )
+            ORDER BY rowid
+        """
         return header, (json.loads(payload) for (payload,) in db.execute(query))
     if isinstance(operation, SortOperation):
         index = header_index(header, operation.column)

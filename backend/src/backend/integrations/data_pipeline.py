@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 from math import isfinite
 from operator import add, eq, ge, gt, le, lt, mul, sub, truediv
@@ -157,6 +157,22 @@ def blank(value: Cell) -> bool:
     return value is None or value == ""
 
 
+def dedup_key(values: Iterable[Cell]) -> tuple[tuple[str, Cell], ...] | None:
+    cells = tuple(values)
+    if any(
+        value is None or (isinstance(value, str) and not value.strip())
+        for value in cells
+    ):
+        return None
+    return tuple(
+        (
+            type(value).__name__,
+            0.0 if type(value) is float and value == 0.0 else value,
+        )
+        for value in cells
+    )
+
+
 def typed(value: Cell, kind: str) -> Cell:
     if kind == "raw" or blank(value):
         return value
@@ -308,11 +324,13 @@ def apply_operation(
                 if any(blank(row[i]) for i in indices):
                     raise NodeError(f"Record {number} is missing a required value")
             return header, rows
-        seen: set[tuple] = set()
+        seen: set[tuple[tuple[str, Cell], ...]] = set()
         unique = []
         for row in rows:
-            key = tuple((type(row[i]), row[i]) for i in indices)
-            if key not in seen:
+            key = dedup_key(row[i] for i in indices)
+            if key is None:
+                unique.append(row)
+            elif key not in seen:
                 seen.add(key)
                 unique.append(row)
         return header, unique

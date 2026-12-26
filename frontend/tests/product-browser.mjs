@@ -167,7 +167,7 @@ try {
       dataTransfer.items.add(new File([${quote(cleanupInput)}], "first-customer-cleanup.csv"));
       document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
     })()`);
-    await seen("8 records · 4 columns"); await seen("Input preview"); await shot("first-customer-input");
+    await seen("8 records · 4 columns"); await seen("Input sample preview"); await shot("first-customer-input");
     const addStudioStep = async (operation) => {
       await click("Add step");
       if (operation !== "filter") await fill("Operation", operation);
@@ -181,7 +181,7 @@ try {
     await addStudioStep("filter"); await fill("Column", "Customer Email"); await fill("Compare as", "text"); await fill("Comparison", "ne"); await fill("Value", "");
     await addStudioStep("deduplicate"); await fill("Column 1", "Customer Email");
     await addStudioStep("select"); await click("Add column"); await fill("Column 2", "Full name (preferred)");
-    await click("Preview result"); await seen("Preview used 8 input records and produced 4 sample results."); await shot("first-customer-preview");
+    await click("Preview result"); await seen("Processed sample preview"); await seen("Showing 4 of 4 sample results."); await seen("Sample preview processes up to 500 records from each input range and shows at most 10 processed results."); await seen("This sample used 8 input records and produced 4 results."); await shot("first-customer-preview");
     await fill("Export format", "csv"); await fill("Output filename", "first-customer-cleaned"); await fill("Reusable workflow name", "First-customer CSV cleanup");
     await click("Run and export"); await runStatus("succeeded"); await seen("first-customer-cleaned.csv");
     await click("Download");
@@ -207,7 +207,7 @@ try {
       document.querySelector(".upload-area").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
     })()`);
     await until(() => evaluate("document.querySelector('select option:checked')?.text === 'studio-sample.csv' || Array.from(document.querySelectorAll('select option:checked')).some(x => x.text === 'studio-sample.csv')"), "studio file selection");
-    await seen("2 records · 3 columns"); await seen("Input preview");
+    await seen("2 records · 3 columns"); await seen("Input sample preview");
     await click("Add step");
     await fill("Column", "magnitude");
     await fill("Compare as", "number");
@@ -222,7 +222,7 @@ try {
     await click("Undo");
     await evaluate("document.querySelector('button[aria-label=\"Remove step 2\"]').click()"); await seen("Column “doubled” is unavailable at this step.");
     await click("Undo");
-    await click("Preview result"); await seen("Preview used 2 input records and produced 1 sample result.");
+    await click("Preview result"); await seen("Showing 1 of 1 sample results."); await seen("This sample used 2 input records and produced 1 result.");
     await fill("Export format", "json");
     await shot("studio-preview");
     await click("Run and export"); await runStatus("succeeded"); await seen("processed-data.json");
@@ -256,7 +256,7 @@ try {
     const suggestions = await evaluate("Array.from(Array.from(document.querySelectorAll('label')).find(label => label.textContent.startsWith('Value')).control.list.options, item => item.value)");
     assert.deepEqual(new Set(suggestions), new Set(["Équipe A", "Team B"]));
     await fill("Value", "Équipe A");
-    await click("Preview result"); await seen("Preview used 500 input records and produced 250 sample results.");
+    await click("Preview result"); await seen("Showing 10 of 250 sample results."); await seen("This sample used 500 input records and produced 250 results.");
     await seen("Processing all 100,000 records.");
     await fill("Output filename", "employees-filtered");
     const started = Date.now();
