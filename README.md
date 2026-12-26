@@ -21,6 +21,10 @@ and monitor workflow executions.
 
 Follow the [self-hosting runbook](docs/OPERATIONS.md) to install FlowPilot with Docker Compose. Once signed in, use the [demo walkthrough](examples/DEMO.md) to run data, document and email workflows with synthetic inputs. See the [release checklist](docs/RELEASE_ACCEPTANCE.md) for distribution gates and the [product completion tracker](docs/PRODUCT_COMPLETION.md) for prior verification.
 
+## First customer pilot
+
+We are validating a narrowly scoped CSV cleanup workflow for teams that repeatedly clean exported data. Review the [first-customer pilot scope](docs/FIRST_CUSTOMER_PILOT.md) for demonstrated capabilities, acceptance checks, exclusions and the proposed introductory price. The pilot is not a claim of production sign-off or a self-hosted binary release.
+
 ## Repository structure
 
 - backend/ - Backend application and workflow engine
