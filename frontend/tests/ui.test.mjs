@@ -15,6 +15,8 @@ function load(relative, resolve = require) {
   return result.exports;
 }
 const api = load("../src/app/workflows/api.ts");
+const historyUi = load("../src/app/workflows/history.tsx", (name) => name === "./api" ? api : require(name));
+const { formatExecutionTimestamp } = historyUi;
 const ui = { exports: load("../src/app/product/ui.tsx", (name) => name === "../workflows/api" ? api : require(name)) };
 const { Failure, Pages, State, Status, dateTime, elapsed, formatBytes, readLocalPreference, writeLocalPreference } = ui.exports;
 const { takeSseFrames } = api;
@@ -118,6 +120,13 @@ test("mobile navigation is a modal drawer with a focus boundary and backdrop", (
   assert.match(styles, /\.nav-backdrop \{ display: block; position: fixed;/);
 });
 
+
+test("execution history timestamps handle missing and malformed API values", () => {
+  assert.equal(formatExecutionTimestamp(null), "—");
+  assert.equal(formatExecutionTimestamp(""), "—");
+  assert.equal(formatExecutionTimestamp("not-a-timestamp"), "—");
+  assert.doesNotMatch(formatExecutionTimestamp("2026-12-24T10:00:00.000Z"), /Invalid Date/);
+});
 
 test("dashboard timestamps fall back safely for missing or malformed values", () => {
   assert.equal(dateTime(null), "—");

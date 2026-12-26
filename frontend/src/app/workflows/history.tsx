@@ -5,9 +5,11 @@ import { watchExecution, workflowApi, type Execution } from "./api";
 
 const pageSize = 24;
 
-function timestamp(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" })
-    .format(new Date(value));
+export function formatExecutionTimestamp(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }).format(date);
 }
 
 function Status({ status }: { status: Execution["status"] | Execution["steps"][number]["status"] }) {
@@ -98,7 +100,7 @@ export function ExecutionHistory({
               {history.data.slice(0, pageSize).map((run) => (
                 <li key={run.id}>
                   <button onClick={() => onSelect(run.id)}>
-                    <span><strong>{timestamp(run.created_at)}</strong><small>{run.trigger} · {run.id.slice(0, 8)}</small></span>
+                    <span><strong>{formatExecutionTimestamp(run.created_at)}</strong><small>{run.trigger} · {run.id.slice(0, 8)}</small></span>
                     <Status status={run.status} /><ChevronRight size={16} />
                   </button>
                 </li>
@@ -121,8 +123,8 @@ function ExecutionDetails({ execution }: { execution: Execution }) {
     <div className="run-details">
       <div className="run-summary">
         <Status status={execution.status} />
-        <span>{execution.trigger} · {timestamp(execution.created_at)}</span>
-        {execution.finished_at && <span>Finished {timestamp(execution.finished_at)}</span>}
+        <span>{execution.trigger} · {formatExecutionTimestamp(execution.created_at)}</span>
+        {execution.finished_at && <span>Finished {formatExecutionTimestamp(execution.finished_at)}</span>}
       </div>
       {execution.error && <p className="notice failure" role="alert">{execution.error}</p>}
       <details><summary>Trigger input</summary><pre>{JSON.stringify(execution.input, null, 2)}</pre></details>
