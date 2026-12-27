@@ -75,10 +75,10 @@ class ReadRows(ReadTable):
 
 
 class WriteTable(StrictModel):
-    rows: list[list[Cell]] = Field(max_length=MAX_ROWS)
+    rows: list[list[Cell]] = Field(max_length=MAX_READ_ROWS)
     filename: str | None = Field(default=None, min_length=1, max_length=120)
     headers: list[Cell] | None = Field(
-        default=None, min_length=1, max_length=MAX_COLUMNS
+        default=None, min_length=1, max_length=MAX_READ_COLUMNS
     )
 
 
@@ -195,7 +195,7 @@ def csv_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
     for index, row in enumerate(output_rows(data)):
-        validate_row(row, index, context)
+        validate_row(\n            row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS\n        )
         writer.writerow([escape_formula(cell) for cell in row])
         if stream.tell() > MAX_BYTES:
             raise NodeError("File exceeds 128 KiB")
@@ -295,7 +295,7 @@ def excel_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
     workbook = Workbook()
     try:
         for index, row in enumerate(output_rows(data)):
-            validate_row(row, index, context)
+            validate_row(\n                row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS\n            )
             workbook.active.append([escape_formula(cell) for cell in row])
         workbook.save(stream)
     except (ValueError, IllegalCharacterError):

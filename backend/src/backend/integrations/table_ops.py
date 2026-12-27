@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 
 from backend.engine.executor import NodeError
+from backend.engine.json_data import json_size
 from backend.integrations.sdk import Connector, ConnectorContext
 from backend.integrations.tabular import (
     MAX_COLUMNS,
@@ -16,8 +17,8 @@ from backend.integrations.tabular import (
 from backend.schemas.workflows import StrictModel
 
 Column = Annotated[str, StringConstraints(min_length=1, max_length=120)]
-Row = Annotated[list[Cell], Field(max_length=MAX_COLUMNS)]
-Rows = Annotated[list[Row], Field(min_length=1, max_length=MAX_ROWS)]
+Row = Annotated[list[Cell], Field(max_length=256)]
+Rows = Annotated[list[Row], Field(min_length=1, max_length=100_000)]
 
 
 class Filter(StrictModel):
@@ -41,7 +42,7 @@ class Conversion(StrictModel):
 class CleanTable(StrictModel):
     rows: Rows
     append: list[Rows] = Field(default_factory=list, max_length=8)
-    columns: list[Column] = Field(default_factory=list, max_length=MAX_COLUMNS)
+    columns: list[Column] = Field(default_factory=list, max_length=256)
     required: list[Column] = Field(default_factory=list, max_length=MAX_COLUMNS)
     deduplicate_by: list[Column] = Field(default_factory=list, max_length=MAX_COLUMNS)
     filters: list[Filter] = Field(default_factory=list, max_length=20)
@@ -123,7 +124,7 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
         if table[0] != header:
             raise NodeError("Appended tables must have the same header and order")
         for source in table[1:]:
-            validate_row(source, index, context)
+            validate_row(\n                source, index, context, max_rows=100_000, max_columns=256\n            )
             index += 1
             if len(source) != len(header):
                 raise NodeError("Table rows must match the header width")
@@ -156,12 +157,16 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
                 "Sort columns must contain comparable values. Convert the column first."
             ) from None
         result = populated + blanks
-    return Table(
-        rows=[
-            [header[i] for i in projected],
+    output = [
+        [header[i] for i in projected],
             *[[row[i] for i in projected] for row in result],
-        ]
-    )
+    ]
+    try:
+        if json_size(output) > 224 * 1024:
+            raise NodeError("Cleaned table is too large. Filter rows or select fewer columns.")
+    except ValueError:
+        raise NodeError("Cleaned table contains values that cannot be serialized") from None
+    return Table(rows=output)
 
 
 class Measure(StrictModel):

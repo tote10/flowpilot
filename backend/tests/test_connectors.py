@@ -58,6 +58,18 @@ def test_csv_read_supports_large_bounded_tables():
     assert len(wide["rows"][0]) == 51
     assert wide["rows"][1][-1] == "50"
 
+    cleaned = CONNECTORS["table.clean"].invoke(
+        {"rows": result["rows"], "deduplicate_by": ["id"]}, context
+    )
+    assert len(cleaned["rows"]) == 10_001
+    exported = CONNECTORS["csv.write"].invoke({"rows": cleaned["rows"]}, context)
+    assert b"9999" in b64decode(exported["content"])
+
+    wide_cleaned = CONNECTORS["table.clean"].invoke({"rows": wide["rows"]}, wide_context)
+    assert len(wide_cleaned["rows"][0]) == 51
+    wide_export = CONNECTORS["csv.write"].invoke({"rows": wide_cleaned["rows"]}, wide_context)
+    assert b64decode(wide_export["content"]).count(b",") == 51
+
 
 @pytest.mark.parametrize(
     ("key", "secret", "params", "field"),
