@@ -67,10 +67,10 @@ def test_csv_read_supports_large_bounded_tables():
     exported = CONNECTORS["csv.write"].invoke({"rows": cleaned["rows"]}, context)
     assert b"9999" in b64decode(exported["content"])
 
-    wide_cleaned = CONNECTORS["table.clean"].invoke({"rows": wide["rows"]}, wide_context)
+    wide_cleaned = CONNECTORS["table.clean"].invoke(\n        {"rows": wide["rows"]}, wide_context\n    )
     assert len(wide_cleaned["rows"][0]) == 51
-    wide_export = CONNECTORS["csv.write"].invoke({"rows": wide_cleaned["rows"]}, wide_context)
-    wide_rows = list(csv.reader(io.StringIO(b64decode(wide_export["content"]).decode())))
+    wide_export = CONNECTORS["csv.write"].invoke(\n        {"rows": wide_cleaned["rows"]}, wide_context\n    )
+    wide_rows = list(\n        csv.reader(io.StringIO(b64decode(wide_export["content"]).decode()))\n    )
     assert len(wide_rows[0]) == len(wide_rows[1]) == 51
 
 
