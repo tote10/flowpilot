@@ -195,7 +195,9 @@ def csv_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
     for index, row in enumerate(output_rows(data)):
-        validate_row(\n            row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS\n        )
+        validate_row(
+            row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS
+        )
         writer.writerow([escape_formula(cell) for cell in row])
         if stream.tell() > MAX_BYTES:
             raise NodeError("File exceeds 128 KiB")
@@ -295,7 +297,9 @@ def excel_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
     workbook = Workbook()
     try:
         for index, row in enumerate(output_rows(data)):
-            validate_row(\n                row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS\n            )
+            validate_row(
+                row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS
+            )
             workbook.active.append([escape_formula(cell) for cell in row])
         workbook.save(stream)
     except (ValueError, IllegalCharacterError):

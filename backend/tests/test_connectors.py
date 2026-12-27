@@ -68,7 +68,8 @@ def test_csv_read_supports_large_bounded_tables():
     wide_cleaned = CONNECTORS["table.clean"].invoke({"rows": wide["rows"]}, wide_context)
     assert len(wide_cleaned["rows"][0]) == 51
     wide_export = CONNECTORS["csv.write"].invoke({"rows": wide_cleaned["rows"]}, wide_context)
-    assert b64decode(wide_export["content"]).count(b",") == 51
+    wide_rows = list(csv.reader(io.StringIO(b64decode(wide_export["content"]).decode())))
+    assert len(wide_rows[0]) == len(wide_rows[1]) == 51
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,8 @@ from backend.engine.json_data import json_size
 from backend.integrations.sdk import Connector, ConnectorContext
 from backend.integrations.tabular import (
     MAX_COLUMNS,
+    MAX_READ_COLUMNS,
+    MAX_READ_ROWS,
     MAX_ROWS,
     Cell,
     Table,
@@ -17,7 +19,7 @@ from backend.integrations.tabular import (
 from backend.schemas.workflows import StrictModel
 
 Column = Annotated[str, StringConstraints(min_length=1, max_length=120)]
-Row = Annotated[list[Cell], Field(max_length=256)]
+Row = Annotated[list[Cell], Field(max_length=MAX_READ_COLUMNS)]
 Rows = Annotated[list[Row], Field(min_length=1, max_length=100_000)]
 
 
@@ -42,11 +44,11 @@ class Conversion(StrictModel):
 class CleanTable(StrictModel):
     rows: Rows
     append: list[Rows] = Field(default_factory=list, max_length=8)
-    columns: list[Column] = Field(default_factory=list, max_length=256)
-    required: list[Column] = Field(default_factory=list, max_length=MAX_COLUMNS)
-    deduplicate_by: list[Column] = Field(default_factory=list, max_length=MAX_COLUMNS)
+    columns: list[Column] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
+    required: list[Column] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
+    deduplicate_by: list[Column] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
     filters: list[Filter] = Field(default_factory=list, max_length=20)
-    convert: list[Conversion] = Field(default_factory=list, max_length=MAX_COLUMNS)
+    convert: list[Conversion] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
     trim: bool = True
     sort: list[SortColumn] = Field(default_factory=list, max_length=8)
 
@@ -124,7 +126,9 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
         if table[0] != header:
             raise NodeError("Appended tables must have the same header and order")
         for source in table[1:]:
-            validate_row(\n                source, index, context, max_rows=100_000, max_columns=256\n            )
+            validate_row(
+                source, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS
+            )
             index += 1
             if len(source) != len(header):
                 raise NodeError("Table rows must match the header width")
