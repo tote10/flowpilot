@@ -130,8 +130,16 @@ def artifact(value: bytes, media_type: str) -> Artifact:
 
 
 def validate_row(row: tuple | list, index: int, context: ConnectorContext) -> None:
-    if index >= MAX_ROWS or len(row) > MAX_COLUMNS:
-        raise NodeError("Table exceeds 1,000 rows or 50 columns")
+    if index >= MAX_ROWS:
+        raise NodeError(
+            "Table row limit exceeded (1,000 rows). Use the row window to process "
+            "a smaller range, or use Data Studio for full-dataset processing."
+        )
+    if len(row) > MAX_COLUMNS:
+        raise NodeError(
+            "Table column limit exceeded (50 columns). Select or transform a "
+            "narrower set of columns before reading this table."
+        )
     if monotonic() >= context.deadline:
         raise NodeError("Execution time limit exceeded")
 
