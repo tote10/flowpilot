@@ -162,7 +162,13 @@ def read_window(
             continue
         if data.limit is not None and data_index >= data.offset + data.limit:
             break
-        validate_row(\n            row,\n            len(rows) - int(data.header and bool(rows)),\n            context,\n            max_rows=MAX_READ_ROWS,\n            max_columns=MAX_READ_COLUMNS,\n        )
+        validate_row(
+            row,
+            len(rows) - int(data.header and bool(rows)),
+            context,
+            max_rows=MAX_READ_ROWS,
+            max_columns=MAX_READ_COLUMNS,
+        )
         try:
             remaining -= json_size(row) + 1
         except ValueError:
