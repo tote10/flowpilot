@@ -44,7 +44,9 @@ class CleanTable(StrictModel):
     append: list[Rows] = Field(default_factory=list, max_length=8)
     columns: list[Column] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
     required: list[Column] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
-    deduplicate_by: list[Column] = Field(\n        default_factory=list, max_length=MAX_READ_COLUMNS\n    )
+    deduplicate_by: list[Column] = Field(
+        default_factory=list, max_length=MAX_READ_COLUMNS
+    )
     filters: list[Filter] = Field(default_factory=list, max_length=20)
     convert: list[Conversion] = Field(default_factory=list, max_length=MAX_READ_COLUMNS)
     trim: bool = True
@@ -125,7 +127,11 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
             raise NodeError("Appended tables must have the same header and order")
         for source in table[1:]:
             validate_row(
-                source,\n                index,\n                context,\n                max_rows=MAX_READ_ROWS,\n                max_columns=MAX_READ_COLUMNS,
+                source,
+                index,
+                context,
+                max_rows=MAX_READ_ROWS,
+                max_columns=MAX_READ_COLUMNS,
             )
             index += 1
             if len(source) != len(header):
@@ -165,9 +171,13 @@ def clean(data: CleanTable, context: ConnectorContext) -> Table:
     ]
     try:
         if json_size(output) > 224 * 1024:
-            raise NodeError(\n                "Cleaned table is too large. Filter rows or select fewer columns."\n            )
+            raise NodeError(
+                "Cleaned table is too large. Filter rows or select fewer columns."
+            )
     except ValueError:
-        raise NodeError(\n            "Cleaned table contains values that cannot be serialized"\n        ) from None
+        raise NodeError(
+            "Cleaned table contains values that cannot be serialized"
+        ) from None
     return Table(rows=output)
 
 
