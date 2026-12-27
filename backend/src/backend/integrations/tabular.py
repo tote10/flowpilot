@@ -25,6 +25,8 @@ from backend.schemas.workflows import StrictModel
 Cell = str | int | float | bool | None
 MAX_ROWS = 1000
 MAX_COLUMNS = 50
+MAX_READ_ROWS = 100_000
+MAX_READ_COLUMNS = 256
 MAX_BYTES = 128 * 1024
 MAX_BASE64 = 4 * ((MAX_BYTES + 2) // 3)
 MAX_EXPANDED_EXCEL = 24 * 1024 * 1024
@@ -68,7 +70,7 @@ def read_bytes(data: ReadTable, context: ConnectorContext) -> bytes:
 
 class ReadRows(ReadTable):
     offset: int = Field(default=0, ge=0, le=100_000)
-    limit: int | None = Field(default=None, ge=1, le=MAX_ROWS)
+    limit: int | None = Field(default=None, ge=1, le=MAX_READ_ROWS)
     header: bool = False
 
 
@@ -129,17 +131,18 @@ def artifact(value: bytes, media_type: str) -> Artifact:
     return Artifact(content=base64.b64encode(value).decode(), media_type=media_type)
 
 
-def validate_row(row: tuple | list, index: int, context: ConnectorContext) -> None:
-    if index >= MAX_ROWS:
-        raise NodeError(
-            "Table row limit exceeded (1,000 rows). Use the row window to process "
-            "a smaller range, or use Data Studio for full-dataset processing."
-        )
-    if len(row) > MAX_COLUMNS:
-        raise NodeError(
-            "Table column limit exceeded (50 columns). Select or transform a "
-            "narrower set of columns before reading this table."
-        )
+def validate_row(
+    row: tuple | list,
+    index: int,
+    context: ConnectorContext,
+    *,
+    max_rows: int = MAX_ROWS,
+    max_columns: int = MAX_COLUMNS,
+) -> None:
+    if index >= max_rows:
+        raise NodeError(f"Table row limit exceeded ({max_rows:,} rows).")
+    if len(row) > max_columns:
+        raise NodeError(f"Table column limit exceeded ({max_columns:,} columns).")
     if monotonic() >= context.deadline:
         raise NodeError("Execution time limit exceeded")
 
@@ -159,7 +162,7 @@ def read_window(
             continue
         if data.limit is not None and data_index >= data.offset + data.limit:
             break
-        validate_row(row, len(rows) - int(data.header and bool(rows)), context)
+        validate_row(\n            row,\n            len(rows) - int(data.header and bool(rows)),\n            context,\n            max_rows=MAX_READ_ROWS,\n            max_columns=MAX_READ_COLUMNS,\n        )
         try:
             remaining -= json_size(row) + 1
         except ValueError:

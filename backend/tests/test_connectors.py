@@ -34,6 +34,31 @@ def test_file_connector_rejects_invalid_file_and_oversized_rows():
         CONNECTORS["excel.write"].invoke({"rows": [[1] * 51]}, context)
 
 
+def test_csv_read_supports_large_bounded_tables():
+    file_id = UUID("00000000-0000-0000-0000-000000000123")
+    payload = ("id\\n" + "".join(f"{number}\\n" for number in range(10_000))).encode()
+    context = ConnectorContext(
+        monotonic() + 10,
+        read_file=lambda requested: payload if requested == file_id else None,
+    )
+    result = CONNECTORS["csv.read"].invoke({"file_id": str(file_id)}, context)
+    assert len(result["rows"]) == 10_001
+    assert result["rows"][0] == ["id"]
+    assert result["rows"][-1] == ["9999"]
+
+    wide_header = ",".join(f"column_{number}" for number in range(51))
+    wide_row = ",".join(str(number) for number in range(51))
+    wide_file = UUID("00000000-0000-0000-0000-000000000124")
+    wide_payload = f"{wide_header}\\n{wide_row}\\n".encode()
+    wide_context = ConnectorContext(
+        monotonic() + 5,
+        read_file=lambda requested: wide_payload if requested == wide_file else None,
+    )
+    wide = CONNECTORS["csv.read"].invoke({"file_id": str(wide_file)}, wide_context)
+    assert len(wide["rows"][0]) == 51
+    assert wide["rows"][1][-1] == "50"
+
+
 @pytest.mark.parametrize(
     ("key", "secret", "params", "field"),
     [
