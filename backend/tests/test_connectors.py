@@ -36,7 +36,7 @@ def test_file_connector_rejects_invalid_file_and_oversized_rows():
 
 def test_csv_read_supports_large_bounded_tables():
     file_id = UUID("00000000-0000-0000-0000-000000000123")
-    payload = ("id\\n" + "".join(f"{number}\\n" for number in range(10_000))).encode()
+    payload = ("id\n" + "".join(f"{number}\n" for number in range(10_000))).encode()
     context = ConnectorContext(
         monotonic() + 10,
         read_file=lambda requested: payload if requested == file_id else None,
@@ -49,7 +49,7 @@ def test_csv_read_supports_large_bounded_tables():
     wide_header = ",".join(f"column_{number}" for number in range(51))
     wide_row = ",".join(str(number) for number in range(51))
     wide_file = UUID("00000000-0000-0000-0000-000000000124")
-    wide_payload = f"{wide_header}\\n{wide_row}\\n".encode()
+    wide_payload = f"{wide_header}\n{wide_row}\n".encode()
     wide_context = ConnectorContext(
         monotonic() + 5,
         read_file=lambda requested: wide_payload if requested == wide_file else None,
