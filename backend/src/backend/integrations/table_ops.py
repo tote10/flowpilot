@@ -8,10 +8,8 @@ from backend.engine.executor import NodeError
 from backend.engine.json_data import json_size
 from backend.integrations.sdk import Connector, ConnectorContext
 from backend.integrations.tabular import (
-    MAX_COLUMNS,
     MAX_READ_COLUMNS,
     MAX_READ_ROWS,
-    MAX_ROWS,
     Cell,
     Table,
     validate_row,
@@ -20,7 +18,7 @@ from backend.schemas.workflows import StrictModel
 
 Column = Annotated[str, StringConstraints(min_length=1, max_length=120)]
 Row = Annotated[list[Cell], Field(max_length=MAX_READ_COLUMNS)]
-Rows = Annotated[list[Row], Field(min_length=1, max_length=100_000)]
+Rows = Annotated[list[Row], Field(min_length=1, max_length=MAX_READ_ROWS)]
 
 
 class Filter(StrictModel):

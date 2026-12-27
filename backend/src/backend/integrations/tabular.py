@@ -297,9 +297,7 @@ def excel_write(data: WriteTable, context: ConnectorContext) -> FileOutput:
     workbook = Workbook()
     try:
         for index, row in enumerate(output_rows(data)):
-            validate_row(
-                row, index, context, max_rows=MAX_READ_ROWS, max_columns=MAX_READ_COLUMNS
-            )
+            validate_row(row, index, context)
             workbook.active.append([escape_formula(cell) for cell in row])
         workbook.save(stream)
     except (ValueError, IllegalCharacterError):
