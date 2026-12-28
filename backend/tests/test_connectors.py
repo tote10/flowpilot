@@ -36,6 +36,38 @@ def test_file_connector_rejects_invalid_file_and_oversized_rows():
         CONNECTORS["excel.write"].invoke({"rows": [[1] * 51]}, context)
 
 
+def test_json_read_supports_more_than_legacy_row_limit():
+    file_id = UUID("00000000-0000-0000-0000-000000000125")
+    payload = ("[" + ",".join('{"id":' + str(number) + "}" for number in range(1_001)) + "]").encode()
+    context = ConnectorContext(
+        monotonic() + 10,
+        read_file=lambda requested: payload if requested == file_id else None,
+    )
+
+    result = CONNECTORS["json.read"].invoke({"file_id": str(file_id)}, context)
+
+    assert len(result["rows"]) == 1_002
+    assert result["rows"][0] == ["id"]
+    assert result["rows"][-1] == [1_000]
+
+
+def test_json_read_supports_more_than_legacy_column_limit():
+    import json
+
+    file_id = UUID("00000000-0000-0000-0000-000000000126")
+    record = {f"column_{number}": number for number in range(51)}
+    payload = json.dumps([record]).encode()
+    context = ConnectorContext(
+        monotonic() + 5,
+        read_file=lambda requested: payload if requested == file_id else None,
+    )
+
+    result = CONNECTORS["json.read"].invoke({"file_id": str(file_id)}, context)
+
+    assert len(result["rows"][0]) == 51
+    assert result["rows"][1][-1] == 50
+
+
 def test_csv_read_supports_large_bounded_tables():
     file_id = UUID("00000000-0000-0000-0000-000000000123")
     payload = ("id\n" + "".join(f"{number}\n" for number in range(10_000))).encode()

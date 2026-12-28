@@ -343,21 +343,31 @@ def json_read(data: ReadRows, context: ConnectorContext) -> Table:
         if len(raw) > 240 * 1024:
             raise NodeError("JSON inputs must be at most 240 KiB")
         records = json.loads(raw.decode("utf-8-sig"))
-        if not isinstance(records, list) or len(records) > MAX_ROWS:
+        if not isinstance(records, list):
             raise ValueError
+        if len(records) > MAX_READ_ROWS:
+            raise NodeError(f"JSON row limit exceeded ({MAX_READ_ROWS:,} rows).")
         columns: dict[str, None] = {}
         for index, record in enumerate(records):
             if not isinstance(record, dict):
                 raise TypeError
-            validate_row(list(record), index, context)
+            validate_row(
+                list(record),
+                index,
+                context,
+                max_rows=MAX_READ_ROWS,
+                max_columns=MAX_READ_COLUMNS,
+            )
             if any(
                 value is not None and type(value) not in {str, int, float, bool}
                 for value in record.values()
             ):
                 raise ValueError
             columns.update(dict.fromkeys(record))
-            if len(columns) > MAX_COLUMNS:
-                raise ValueError
+            if len(columns) > MAX_READ_COLUMNS:
+                raise NodeError(
+                    f"JSON column limit exceeded ({MAX_READ_COLUMNS:,} columns)."
+                )
         window = records[
             data.offset : None if data.limit is None else data.offset + data.limit
         ]
