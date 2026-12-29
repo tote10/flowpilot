@@ -14,7 +14,6 @@ from backend.core.security import credential_context, decrypt
 from backend.engine.executor import NodeError
 from backend.integrations.registry import CONNECTORS
 from backend.integrations.sdk import ConnectorContext, StoredArtifact
-from backend.integrations.studio import EXPORT_BYTES
 from backend.models.security import Credential
 from backend.schemas.workflows import HttpConfig, IntegrationConfig
 from backend.services.files import (
@@ -127,7 +126,7 @@ def run_connector(
             size,
             value,
             settings,
-            generated_max_bytes=EXPORT_BYTES,
+            generated_max_bytes=settings.studio_export_bytes,
         )
         if before_stream_commit:
             before_stream_commit()
@@ -162,6 +161,10 @@ def run_connector(
                 open_file=open_file,
                 binary_http=binary_http,
                 pdf_font_path=settings.pdf_font_path if settings else None,
+                studio_max_columns=settings.studio_max_columns if settings else 256,
+                studio_scratch_bytes=settings.studio_scratch_bytes if settings else 256 * 1024**2,
+                studio_export_bytes=settings.studio_export_bytes if settings else 64 * 1024**2,
+                studio_record_bytes=settings.studio_record_bytes if settings else 1024**2,
             ),
         )
         db.commit()

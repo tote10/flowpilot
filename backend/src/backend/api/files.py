@@ -285,11 +285,16 @@ def delete_file(file_id: UUID, db: Database, access: Write) -> Response:
 
 def studio_context(request: Request, db: Database, access: Read) -> ConnectorContext:
     throttle(request, "studio-inspection", str(access.principal.user_id), 60, 60)
+    settings = request.app.state.settings
     return ConnectorContext(
         deadline=monotonic() + 20,
         open_file=lambda identifier: open_workspace_file(
             db, access.workspace_id, identifier
         ),
+        studio_max_columns=settings.studio_max_columns,
+        studio_scratch_bytes=settings.studio_scratch_bytes,
+        studio_export_bytes=settings.studio_export_bytes,
+        studio_record_bytes=settings.studio_record_bytes,
     )
 
 
@@ -385,6 +390,10 @@ def preview_table(
         open_file=lambda identifier: open_workspace_file(
             db, access.workspace_id, identifier
         ),
+        studio_max_columns=request.app.state.settings.studio_max_columns,
+        studio_scratch_bytes=request.app.state.settings.studio_scratch_bytes,
+        studio_export_bytes=request.app.state.settings.studio_export_bytes,
+        studio_record_bytes=request.app.state.settings.studio_record_bytes,
     )
     header = config.header or suffix == ".json"
     try:

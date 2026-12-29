@@ -35,7 +35,6 @@ from backend.integrations.data_pipeline import (
 )
 from backend.integrations.sdk import Connector, ConnectorContext, StoredArtifact
 from backend.integrations.studio_source import (
-    MAX_RECORD_BYTES,
     SAMPLE_SIZE,
     Format,
     StudioSource,
@@ -50,8 +49,7 @@ from backend.integrations.studio_source import (
 from backend.integrations.tabular import Cell, escape_formula
 from backend.schemas.workflows import StrictModel
 
-EXPORT_BYTES = 64 * 1024 * 1024
-SQLITE_PAGES = 65536  # 256 MiB including both stage tables and indexes.
+SQLITE_PAGE_BYTES = 4096
 
 
 class StudioPlan(StrictModel):
@@ -59,6 +57,7 @@ class StudioPlan(StrictModel):
     second: StudioSource | None = None
     combine: CombineOptions | None = None
     operations: list[Operation] = Field(default_factory=list, max_length=24)
+    trim_text: bool = False
 
 
 class StudioRun(StudioPlan):
@@ -103,9 +102,9 @@ def write_rows(
             if count % 512 == 1:
                 report(context, phase, count - 1, total)
             payload = json_line(row)
-            if len(payload.encode("utf-8")) > MAX_RECORD_BYTES:
+            if len(payload.encode("utf-8")) > context.studio_record_bytes:
                 raise NodeError(
-                    "A processed record exceeds 1 MiB. Select fewer columns or reduce field lengths."
+                    f"A processed record exceeds the configured {context.studio_record_bytes // 1024} KiB limit. Select fewer columns or reduce field lengths."
                 )
             yield (payload,)
 
@@ -121,9 +120,15 @@ def read_source(
     config: StudioSource,
     context: ConnectorContext,
     preview: bool,
+    trim_text: bool = False,
 ) -> tuple[list[str], int]:
     with dataset(config, context) as (header, rows, _):
         records = checked_rows(header, rows, context)
+        if trim_text:
+            records = (
+                [value.strip() if isinstance(value, str) else value for value in row]
+                for row in records
+            )
         limit = (
             min(config.limit or SAMPLE_SIZE, SAMPLE_SIZE) if preview else config.limit
         )
@@ -176,7 +181,8 @@ def combine_sources(
                 right[index] + " (right)" if right[index] in left else right[index]
                 for index in indices
             ),
-        ]
+        ],
+        context.studio_max_columns,
     )
     make_key = key_function([ri])
     left_key = key_function([li])
@@ -227,7 +233,8 @@ def grouped(
     ):
         raise NodeError("Choose a column for each numeric summary")
     names = header_names(
-        [*operation.group_by, *(measure.name for measure in operation.measures)]
+        [*operation.group_by, *(measure.name for measure in operation.measures)],
+        context.studio_max_columns,
     )
     db.create_function("group_key", 1, key_function(keys), deterministic=True)
 
@@ -311,11 +318,12 @@ def operation_rows(
     if isinstance(operation, ColumnOperation) and operation.operation == "deduplicate":
         indices = [header_index(header, name) for name in operation.columns]
         db.create_function("row_key", 1, key_function(indices), deterministic=True)
-        query = """
+        retained_row = "min" if operation.keep == "first" else "max"
+        query = f"""
             SELECT payload FROM current
             WHERE row_key(payload) IS NULL
                OR rowid IN (
-                    SELECT min(rowid) FROM current
+                    SELECT {retained_row}(rowid) FROM current
                     WHERE row_key(payload) IS NOT NULL
                     GROUP BY row_key(payload)
                )
@@ -351,7 +359,7 @@ def operation_rows(
             except NodeError as error:
                 raise NodeError(f"Record {number}: {error}") from None
 
-    return header_names(names), transformed()
+    return header_names(names, context.studio_max_columns), transformed()
 
 
 def promote(db: sqlite3.Connection) -> None:
@@ -366,14 +374,16 @@ def process(
     context: ConnectorContext,
     preview: bool = False,
 ) -> tuple[list[str], int, int | None, int, list[list[str]]]:
-    header, count = read_source(db, "current", config.source, context, preview)
+    header, count = read_source(
+        db, "current", config.source, context, preview, config.trim_text
+    )
     input_count = count
     second_count = None
     if config.second:
         if config.combine is None:
             raise NodeError("Choose how to combine the datasets")
         right, second_count = read_source(
-            db, "secondary", config.second, context, preview
+            db, "secondary", config.second, context, preview, config.trim_text
         )
         header, rows = combine_sources(db, header, right, config.combine, context)
         count = write_rows(db, "next_stage", rows, context, "Combining datasets")
@@ -419,7 +429,8 @@ def connection(directory: str, context: ConnectorContext) -> sqlite3.Connection:
     )  # Scratch database is discarded on any failure.
     db.execute("PRAGMA temp_store=FILE")
     db.execute("PRAGMA cache_size=-8192")
-    db.execute(f"PRAGMA max_page_count={SQLITE_PAGES}")
+    pages = max(1, context.studio_scratch_bytes // SQLITE_PAGE_BYTES)
+    db.execute(f"PRAGMA max_page_count={pages}")
 
     def interrupted() -> int:
         try:
@@ -517,7 +528,7 @@ def run_studio(config: StudioRun, context: ConnectorContext) -> StudioResult:
                         writer.writerow([safe_csv_cell(name) for name in header])
                         for row in records():
                             writer.writerow([safe_csv_cell(value) for value in row])
-                            check_export_size(output.tell())
+                            check_export_size(output.tell(), context)
                     else:
                         wrapper.write("[")
                         for index, row in enumerate(records()):
@@ -525,12 +536,12 @@ def run_studio(config: StudioRun, context: ConnectorContext) -> StudioResult:
                                 ("," if index else "")
                                 + json_line(dict(zip(header, row, strict=True)))
                             )
-                            check_export_size(output.tell())
+                            check_export_size(output.tell(), context)
                         wrapper.write("]")
                 finally:
                     wrapper.detach()
             size = output.tell()
-            check_export_size(size)
+            check_export_size(size, context)
             report(context, "Saving export", count, count)
             output.seek(0)
             artifact = context.save_stream(config.filename, size, output)
@@ -555,10 +566,18 @@ def safe_csv_cell(value: Cell) -> Cell:
     return escape_formula(value)
 
 
-def check_export_size(size: int) -> None:
-    if size > EXPORT_BYTES:
+def check_export_size(size: int, context: ConnectorContext) -> None:
+    if size > context.studio_export_bytes:
+        limit = context.studio_export_bytes
+        readable = (
+            f"{limit / 1024**2:g} MiB"
+            if limit >= 1024**2
+            else f"{limit / 1024:g} KiB"
+            if limit >= 1024
+            else f"{limit} bytes"
+        )
         raise NodeError(
-            "Export exceeds 64 MiB. Select fewer columns, filter records, or use an advanced range."
+            f"Export exceeds the configured {readable} limit. Select fewer columns or filter records."
         )
 
 

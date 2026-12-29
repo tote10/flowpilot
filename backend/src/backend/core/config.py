@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     file_workspace_bytes: int = Field(default=128 * 1024**2, ge=1, le=1024**3)
     file_upload_concurrency: int = Field(default=4, ge=1, le=16)
     file_retention_days: int = Field(default=7, ge=1, le=90)
+    studio_max_columns: int = Field(default=256, ge=51, le=2048)
+    studio_scratch_bytes: int = Field(default=256 * 1024**2, ge=16 * 1024**2, le=1024**3)
+    studio_export_bytes: int = Field(default=64 * 1024**2, ge=1024**2, le=512 * 1024**2)
+    studio_record_bytes: int = Field(default=1024**2, ge=64 * 1024, le=16 * 1024**2)
     pdf_font_path: str | None = None
     template_root: Path = ROOT_ENV_FILE.parent / "examples"
     ocr_endpoint: str | None = None

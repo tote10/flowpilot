@@ -43,6 +43,10 @@ class ConnectorContext:
     save_stream: Callable[[str, int, BinaryIO], StoredArtifact] | None = None
     cancelled: Callable[[], bool] | None = None
     progress: Callable[[str, int, int | None], None] | None = None
+    studio_max_columns: int = 256
+    studio_scratch_bytes: int = 256 * 1024**2
+    studio_export_bytes: int = 64 * 1024**2
+    studio_record_bytes: int = 1024**2
 
 
 @dataclass(frozen=True)

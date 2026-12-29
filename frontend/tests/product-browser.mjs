@@ -406,7 +406,7 @@ try {
   await call("DOM.setFileInputFiles", { backendNodeId, files: [path.join(repoRoot, "examples/samples/customers.csv")] });
   await call("Page.setInterceptFileChooserDialog", { enabled: false });
   interactions += 1;
-  await seen("Uploaded customers.csv."); await shot("03-guided-csv");
+  await seen("Uploaded customers.csv."); await seen("Detected 3 columns and 3 records"); await seen("retaining the first record"); await shot("03-guided-csv");
   const runStart = performance.now();
   await click("Run automation"); await runStatus("succeeded");
   const workflowMs = Math.round(performance.now() - runStart);
@@ -419,6 +419,24 @@ try {
   assert.equal(csv, "email,name\r\nada@example.test,Ada\r\n");
   const csvInteractions = interactions - guidedStart;
   pass(`Guided CSV upload → execution → exact download (${csvInteractions} actions; ${workflowMs} ms from Run to displayed success)`);
+
+  const customCsv = path.join(scratch, "custom-key-customers.csv");
+  await fs.writeFile(customCsv, "client_code,display name,lifecycle\nA-1,First active, active \nB-2,Bob,active\nA-1, Last active ,active\nC-3,Inactive,inactive\n");
+  const customInput = await until(async () => {
+    const root = (await call("DOM.getDocument")).root.nodeId;
+    return (await call("DOM.querySelector", { nodeId: root, selector: ".upload-area input[type=file]" })).nodeId;
+  }, "custom CSV file input");
+  await call("DOM.setFileInputFiles", { nodeId: customInput, files: [customCsv] });
+  await seen("Uploaded custom-key-customers.csv."); await seen("Detected 3 columns and 4 records");
+  await fill("Customer matching key", "client_code"); await fill("Keep which matching record?", "last");
+  await evaluate(`(() => { const label = [...document.querySelectorAll("label.check-field")].find(item => item.textContent.includes("Filter rows using a column and value")); label.querySelector("input").click(); })()`);
+  await fill("Filter column", "lifecycle"); await fill("Filter value", "active");
+  assert.equal(await evaluate("document.querySelector('button.primary')?.disabled"), false);
+  await click("Run automation"); await runStatus("succeeded"); await seen("clean-customers.csv");
+  await click("Download");
+  const customDownload = await until(async () => (await fs.readdir(downloads)).filter((name) => name.startsWith("clean-customers")).sort().at(-1), "custom-key CSV download");
+  assert.equal(await fs.readFile(path.join(downloads, customDownload), "utf8"), "client_code,display name\r\nB-2,Bob\r\nA-1,Last active\r\n");
+  pass("Detected non-email key, configurable status filter and keep-last dedup export exact rows");
 
   await click("Workflows", ".product-nav a"); await seen("Clean active customer CSV"); await shot("15-workflow-list"); await click("New workflow", "a");
   await typeSelected('input[aria-label="Workflow name"]', "Validate order data");
@@ -515,10 +533,12 @@ try {
   await fs.writeFile(malformed, 'email,name,status\n"unclosed quote');
   await until(() => evaluate("document.querySelector('.upload-area button')?.disabled === false"), "error-case upload ready");
   const root = (await call("DOM.getDocument")).root.nodeId;
-  const upload = await until(async () => (await call("DOM.querySelector", { nodeId: root, selector: "input[type=file]" })).nodeId, "error-case file input");
-  await call("DOM.setFileInputFiles", { nodeId: upload, files: [malformed] }); await seen("Uploaded malformed.csv."); await click("Run automation"); await runStatus("failed");
-  await seen("Check its input or connection settings"); await shot("07-execution-error");
-  pass("Malformed CSV fails with step-level recovery guidance");
+  const upload = await until(async () => (await call("DOM.querySelector", { nodeId: root, selector: ".upload-area input[type=file]" })).nodeId, "error-case file input");
+  await call("DOM.setFileInputFiles", { nodeId: upload, files: [malformed] }); await seen("Uploaded malformed.csv.");
+  await seen("FlowPilot could not use these values");
+  assert.equal(await evaluate("document.querySelector('button.primary')?.disabled"), true);
+  await shot("07-csv-profile-error");
+  pass("Malformed CSV is blocked during profile inspection with an actionable error");
 
   await navigate("/"); await seen("Workspace overview"); await seen("Upcoming schedules"); await shot("08-overview-desktop");
   await click("Files", ".product-nav a"); await seen("Workspace files"); await seen("clean-customers.csv"); await shot("09-files");

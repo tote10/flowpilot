@@ -13,7 +13,7 @@ type Stage = { id: number; enabled: boolean; values: Record<string, Json> };
 type Rule = { column: string; comparison: string; type: string; value: Json };
 type Group = { mode: "all" | "any"; conditions: (Group | Rule)[] };
 type ColumnProfile = { name: string; type: string; missing?: number; suggestions?: Json[]; suggestions_incomplete?: boolean; format_warning?: boolean; sample_distinct?: number };
-type Profile = { columns: ColumnProfile[]; sheets: string[]; rows: Json[][]; total: number; sample_count: number; sample_duplicates: number; encoding?: string; delimiter?: string };
+type Profile = { columns: ColumnProfile[]; sheets: string[]; rows: Json[][]; total: number; sample_count: number; sample_duplicates: number; max_columns: number; encoding?: string; delimiter?: string };
 type Preview = { columns: ColumnProfile[]; rows: Json[][]; input_count: number; output_count: number };
 type Source = { encoding?: string | null; delimiter?: string | null; file_id: string; format: Format; header: boolean; sheet: string | null; offset: number; limit: number | null };
 type Plan = { source: Source; second: Source | null; combine: Combine | null; operations: Record<string, Json>[] };
@@ -176,7 +176,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     if (stage.values.operation === "filter" && invalidCondition(stage.values.condition as Group)) return "Enter a comparison value that matches the selected type.";
     if (stage.values.operation === "split" && !String(stage.values.separator ?? "").length) return "Enter a split separator.";
     const updated = schemas[index + 1].map((column) => column.name);
-    if (updated.some((column) => !column.trim() || column.length > 120) || new Set(updated).size !== updated.length || updated.length > 50) return "Use unique column names and keep at most 50 columns.";
+    if (updated.some((column) => !column.trim() || column.length > 120) || new Set(updated).size !== updated.length || updated.length > (inspected.data?.max_columns ?? 256)) return `Use unique column names and keep at most ${inspected.data?.max_columns ?? 256} columns.`;
     if (stage.values.operation === "group" && (stage.values.measures as { operation: string; column?: string }[]).some(({ operation, column }) => operation !== "count" && !column)) return "Choose a column for each numeric summary.";
     return "";
   });
@@ -187,7 +187,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     operations: stages.filter((stage) => stage.enabled).map((stage) => stage.values),
   };
   const planKey = JSON.stringify(plan);
-  const joinedColumnsValid = initial.length <= 50 && new Set(initial.map(({ name: column }) => column)).size === initial.length;
+  const joinedColumnsValid = initial.length <= (inspected.data?.max_columns ?? 256) && new Set(initial.map(({ name: column }) => column)).size === initial.length;
   const ready = inspected.isSuccess && canJoin && joinedColumnsValid && validRange && !issues.some(Boolean);
   const preview = useQuery({ queryKey: ["studio-preview", workspace.id, planKey], enabled: ready && previewKey === planKey, retry: false,
     queryFn: () => request<Preview>("/files/studio/preview", "POST", plan, headers) });
@@ -263,7 +263,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
             {second && combine.mode !== "append" && <>{selectColumn("First file key", combine.left_key, leftNames, (value) => setCombine({ ...combine, left_key: value || null }))}{selectColumn("Second file key", combine.right_key, rightNames, (value) => setCombine({ ...combine, right_key: value || null }))}</>}
           </div>
           {second && otherProfile.isSuccess && !canJoin && <p className="notice info">{combine.mode === "append" ? "Append requires the same headings in the same order." : "Select matching key columns from both datasets."}</p>}
-          {!joinedColumnsValid && <p className="notice failure">The combined dataset needs unique headings and at most 50 columns.</p>}
+          {!joinedColumnsValid && <p className="notice failure">The combined dataset needs unique headings and at most {inspected.data.max_columns} columns.</p>}
           <Failure error={studioError(otherProfile.error)} />
         </details>
       </section>

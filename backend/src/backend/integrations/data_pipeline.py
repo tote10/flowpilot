@@ -58,6 +58,7 @@ class FilterOperation(StrictModel):
 class ColumnOperation(StrictModel):
     operation: Literal["select", "deduplicate", "require"]
     columns: list[Column] = Field(min_length=1, max_length=MAX_COLUMNS)
+    keep: Literal["first", "last"] = "first"
 
 
 class RenameOperation(StrictModel):
@@ -326,13 +327,16 @@ def apply_operation(
             return header, rows
         seen: set[tuple[tuple[str, Cell], ...]] = set()
         unique = []
-        for row in rows:
+        records = reversed(rows) if operation.keep == "last" else iter(rows)
+        for row in records:
             key = dedup_key(row[i] for i in indices)
             if key is None:
                 unique.append(row)
             elif key not in seen:
                 seen.add(key)
                 unique.append(row)
+        if operation.keep == "last":
+            unique.reverse()
         return header, unique
     if isinstance(operation, DeriveOperation):
         left = header_index(header, operation.left)

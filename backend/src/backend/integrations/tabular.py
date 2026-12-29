@@ -24,7 +24,7 @@ from backend.schemas.workflows import StrictModel
 
 Cell = str | int | float | bool | None
 MAX_ROWS = 1000
-MAX_COLUMNS = 50
+MAX_COLUMNS = 256
 MAX_BYTES = 128 * 1024
 MAX_BASE64 = 4 * ((MAX_BYTES + 2) // 3)
 MAX_EXPANDED_EXCEL = 24 * 1024 * 1024
@@ -130,8 +130,14 @@ def artifact(value: bytes, media_type: str) -> Artifact:
 
 
 def validate_row(row: tuple | list, index: int, context: ConnectorContext) -> None:
-    if index >= MAX_ROWS or len(row) > MAX_COLUMNS:
-        raise NodeError("Table exceeds 1,000 rows or 50 columns")
+    if index >= MAX_ROWS:
+        raise NodeError(
+            "In-memory table steps support windows of up to 1,000 rows. Set an explicit offset and limit, or use file-backed Studio for a complete dataset."
+        )
+    if len(row) > MAX_COLUMNS:
+        raise NodeError(
+            f"In-memory table steps support up to {MAX_COLUMNS} columns. Use file-backed Studio for wider datasets."
+        )
     if monotonic() >= context.deadline:
         raise NodeError("Execution time limit exceeded")
 

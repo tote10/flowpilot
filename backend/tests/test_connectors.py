@@ -31,7 +31,34 @@ def test_file_connector_rejects_invalid_file_and_oversized_rows():
     with pytest.raises(NodeError, match="valid base64"):
         CONNECTORS["csv.read"].invoke({"content": "%%%badbase64"}, context)
     with pytest.raises(NodeError, match="columns"):
-        CONNECTORS["excel.write"].invoke({"rows": [[1] * 51]}, context)
+        CONNECTORS["excel.write"].invoke({"rows": [[1] * 257]}, context)
+
+
+def test_csv_reader_accepts_wide_rows_and_requires_explicit_large_windows():
+    context = ConnectorContext(monotonic() + 10)
+    headers = [f"column_{index}" for index in range(51)]
+    values = [f"value_{index}" for index in range(51)]
+    content = (",".join(headers) + "\n" + ",".join(values) + "\n").encode()
+    result = CONNECTORS["csv.read"].invoke(
+        {"content": b64encode(content).decode(), "header": True}, context
+    )
+    assert len(result["rows"][0]) == 51
+    assert result["rows"][1] == values
+
+    many_rows = "record\n" + "".join(f"{index}\n" for index in range(1, 1002))
+    encoded = b64encode(many_rows.encode()).decode()
+    first = CONNECTORS["csv.read"].invoke(
+        {"content": encoded, "header": True, "limit": 1000}, context
+    )
+    last = CONNECTORS["csv.read"].invoke(
+        {"content": encoded, "header": True, "offset": 1000, "limit": 1}, context
+    )
+    assert len(first["rows"]) == 1001
+    assert last["rows"] == [["record"], ["1001"]]
+    with pytest.raises(NodeError, match="explicit offset and limit"):
+        CONNECTORS["csv.read"].invoke(
+            {"content": encoded, "header": True}, context
+        )
 
 
 @pytest.mark.parametrize(

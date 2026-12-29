@@ -59,6 +59,18 @@ def test_password_survives_url_and_reaches_psycopg(monkeypatch):
         engine.dispose()
 
 
+def test_studio_resource_limits_have_configurable_safe_defaults():
+    settings = Settings(_env_file=None, postgres_password="test")
+    assert settings.studio_max_columns == 256
+    assert settings.studio_scratch_bytes == 256 * 1024**2
+    assert settings.studio_export_bytes == 64 * 1024**2
+    assert settings.studio_record_bytes == 1024**2
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, postgres_password="test", studio_max_columns=50)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, postgres_password="test", studio_export_bytes=0)
+
+
 @pytest.mark.parametrize(
     "origin", ["*", "https://example.com/", "https://user@example.com"]
 )

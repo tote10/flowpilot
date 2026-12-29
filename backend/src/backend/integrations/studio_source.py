@@ -19,12 +19,13 @@ from pydantic import Field
 from backend.engine.executor import NodeError
 from backend.integrations.data_pipeline import blank, inferred
 from backend.integrations.sdk import ConnectorContext
-from backend.integrations.tabular import MAX_COLUMNS, Cell, excel_value, open_workbook
+from backend.integrations.tabular import Cell, excel_value, open_workbook
 from backend.schemas.workflows import StrictModel
 
 Format = Literal["csv", "xlsx", "json"]
 SAMPLE_SIZE = 500
 MAX_RECORD_BYTES = 1024 * 1024
+DEFAULT_MAX_COLUMNS = 256
 
 
 class StudioSource(StrictModel):
@@ -114,7 +115,18 @@ def unique_object(pairs: list[tuple[str, Cell]]) -> dict[str, Cell]:
 
 
 def csv_rows(rows: Iterator[list[str]]) -> Iterator[list[str]]:
-    for number, row in enumerate(rows, 1):
+    iterator = iter(rows)
+    number = 0
+    while True:
+        try:
+            row = next(iterator)
+        except StopIteration:
+            return
+        except csv.Error as error:
+            raise NodeError(
+                f"CSV record {number + 1} is malformed: {error}. Check its quoting and delimiters."
+            ) from error
+        number += 1
         if any("\x00" in value for value in row):
             raise NodeError(
                 f"CSV record {number} contains a NUL character; check the selected encoding."
@@ -144,9 +156,9 @@ def csv_encoding(stream: BinaryIO, context: ConnectorContext) -> str:
     return "utf-8-sig" if head.startswith(codecs.BOM_UTF8) else "utf-8"
 
 
-def header_names(raw: list[Cell]) -> list[str]:
-    if not raw or len(raw) > MAX_COLUMNS:
-        raise NodeError(f"Use between 1 and {MAX_COLUMNS} columns")
+def header_names(raw: list[Cell], max_columns: int = DEFAULT_MAX_COLUMNS) -> list[str]:
+    if not raw or len(raw) > max_columns:
+        raise NodeError(f"Use between 1 and {max_columns} columns")
     if any(
         not isinstance(name, str)
         or not name.strip()
@@ -201,6 +213,7 @@ def dataset(
                         rows,
                         config.header,
                         {"encoding": encoding, "delimiter": delimiter},
+                        context.studio_max_columns,
                     )
                 finally:
                     text.detach()
@@ -216,7 +229,10 @@ def dataset(
                         for row in sheet.iter_rows(values_only=True)
                     )
                     header, records, info = rows_with_header(
-                        rows, config.header, {"sheets": book.sheetnames}
+                        rows,
+                        config.header,
+                        {"sheets": book.sheetnames},
+                        context.studio_max_columns,
                     )
                     yield (
                         header,
@@ -234,11 +250,11 @@ def dataset(
                     if number % 512 == 0:
                         checkpoint(context)
                     names.update(dict.fromkeys(record))
-                    if len(names) > MAX_COLUMNS:
+                    if len(names) > context.studio_max_columns:
                         raise NodeError(
-                            f"JSON contains more than {MAX_COLUMNS} columns"
+                            f"JSON contains more than {context.studio_max_columns} columns"
                         )
-                header = header_names(list(names))
+                header = header_names(list(names), context.studio_max_columns)
                 stream.seek(0)
                 yield (
                     header,
@@ -263,20 +279,25 @@ def dataset(
 
 
 def rows_with_header(
-    rows: Iterator[list[Cell]], header: bool, info: dict
+    rows: Iterator[list[Cell]],
+    header: bool,
+    info: dict,
+    max_columns: int = DEFAULT_MAX_COLUMNS,
 ) -> tuple[list[str], Iterator[list[Cell]], dict]:
     first = next(rows, None)
     if not first:
         raise NodeError("The selected dataset has no headings or records")
     if header:
-        return header_names(first), rows, info
+        return header_names(first, max_columns), rows, info
 
     def all_rows() -> Iterator[list[Cell]]:
         yield first
         yield from rows
 
     return (
-        header_names([f"Column {number}" for number in range(1, len(first) + 1)]),
+        header_names(
+            [f"Column {number}" for number in range(1, len(first) + 1)], max_columns
+        ),
         all_rows(),
         info,
     )
@@ -370,6 +391,7 @@ def profile(config: StudioSource, context: ConnectorContext) -> dict:
         return {
             **info,
             "sheets": info.get("sheets", []),
+            "max_columns": context.studio_max_columns,
             "columns": result,
             "total": total,
             "sample_count": len(samples),

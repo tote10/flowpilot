@@ -156,3 +156,5 @@
 .studio-page .studio-step > .inline-actions:first-child { gap: 7px; }
 .studio-page summary { cursor: pointer; }
 .studio-page details[open] > summary { margin-bottom: 9px; }
+.clean-column-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 2px 12px; max-height: 15rem; overflow: auto; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.clean-column-picker .check-field { overflow-wrap: anywhere; }

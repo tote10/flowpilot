@@ -137,6 +137,33 @@ def test_deduplicate_observes_trim_step_order(context):
     assert deduplicate_then_trim["rows"] == [["key", "id"], ["Ada", 1], ["Ada", 2]]
 
 
+def test_deduplicate_can_keep_last_matching_record_in_input_order(context):
+    result = CONNECTORS["table.pipeline"].invoke(
+        {
+            "rows": [
+                ["key", "label"],
+                ["a", "first a"],
+                [None, "blank one"],
+                ["b", "only b"],
+                ["a", "last a"],
+                [None, "blank two"],
+            ],
+            "operations": [
+                {"operation": "deduplicate", "columns": ["key"], "keep": "last"}
+            ],
+        },
+        context,
+    )
+
+    assert result["rows"] == [
+        ["key", "label"],
+        ["b", "only b"],
+        ["a", "last a"],
+        [None, "blank one"],
+        [None, "blank two"],
+    ]
+
+
 def test_invalid_columns_and_numbers_identify_operation(context):
     with pytest.raises(NodeError, match=r"Operation 1 \(rename\): Unknown column"):
         CONNECTORS["table.pipeline"].invoke(

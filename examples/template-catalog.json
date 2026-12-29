@@ -32,12 +32,12 @@
       }
     ],
     "parameters": {},
-    "configuration": [],
+    "configuration": [
+      "Inspect detected columns and choose the matching key, optional status filter, retained duplicate record, and output columns before running."
+    ],
     "credentials": [],
     "connectors": [
-      "csv.read",
-      "table.clean",
-      "csv.write"
+      "studio.export"
     ],
     "sample_input": {},
     "expected": "clean-customers.csv contains email,name and ada@example.test,Ada."

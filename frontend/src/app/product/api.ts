@@ -6,6 +6,7 @@ export type ExecutionSummary = Pick<Execution, "id" | "workflow_id" | "created_a
 export type Schedule = { id: string; name: string; next_run_at: string; published_version: number; schedule_seconds: number | null; cron: string | null; timezone: string | null };
 export type Statistics = { workflows: number; scheduled_workflows: number; stored_files: number; stored_bytes: number; executions: Record<string, number> };
 export type FileLimits = { max_bytes: number; workspace_bytes: number; workspace_files: number; retention_days: number };
+export type FileProfile = { columns: { name: string; type: string; suggestions?: Json[] }[]; rows: Json[][]; total: number; sample_count: number; max_columns: number; delimiter?: string; encoding?: string };
 export type Template = {
   id: string; name: string; category: string; files: { input: string; sample: string }[];
   parameters: Record<string, string>; configuration: string[]; credentials: { node_id: string; kind: string }[];
@@ -46,6 +47,7 @@ export function productApi(workspace: string) {
     executions: (limit = 15, offset = 0, status?: string, workflow_id?: string) => send<Page<ExecutionSummary>>(`/executions?${params({ limit, offset, status, workflow_id })}`),
     schedules: (limit = 15, offset = 0) => send<Page<Schedule>>(`/schedules?${params({ limit, offset })}`),
     files: () => send<WorkspaceFile[]>("/files"),
+    profile: (file_id: string) => send<FileProfile>("/files/studio/profile", "POST", { file_id, format: "csv", header: true }),
     limits: () => send<FileLimits>("/files/limits"),
     credentials: (kind?: string, limit = 100, offset = 0) => send<Credential[]>(`${path}/credentials?${params({ kind, limit, offset })}`),
     createCredential: (name: string, kind: string, secret: Record<string, Json>) => send<Credential>(`${path}/credentials`, "POST", { name, kind, secret: Object.keys(secret).length === 1 && typeof secret.token === "string" && ["google_sheets_oauth", "slack_webhook", "discord_webhook", "telegram_bot"].includes(kind) ? secret.token : JSON.stringify(secret) }),

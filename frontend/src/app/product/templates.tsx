@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { workflowApi, type Json, type Workspace } from "../workflows/api";
 import { canManageWorkspace } from "../workflows/workspace-admin";
-import { catalogApi, productApi, type Template, type TemplateDetail } from "./api";
+import { catalogApi, productApi, type FileProfile, type Template, type TemplateDetail } from "./api";
 import { fileType, UploadArea } from "./files";
 import { ButtonLink, Download, Failure, Heading, human, Load, State } from "./ui";
 
@@ -31,7 +31,7 @@ const descriptions: Record<string, string> = {
   "order-priority": "Route an order through a priority check and read the resulting decision.",
 };
 const limitations: Record<string, string> = {
-  "clean-csv": "Use the email, name and status columns in the sample. Large tables must be processed in bounded windows in the editor.",
+  "clean-csv": "CSV runs use file-backed processing. The installation sets column, scratch-storage, record-size and export-size limits; the default upload limit is 10 MiB.",
   "clean-excel": "Use matching headers in both files, including an order_id column. Large tables must be processed in bounded windows in the editor.",
   "process-invoice": "Use a PDF with selectable text and a labeled invoice number and total. Review the extracted amount against the source.",
   "process-scanned-invoice": "The local OCR service must be enabled. Verify scanned financial fields against the source before using them.",
@@ -49,7 +49,7 @@ export function Templates({ workspace, id }: { workspace: Workspace; id?: string
   if (id) return <div className="product-page"><ButtonLink kind="quiet" href="/templates"><ArrowLeft size={15} /> All templates</ButtonLink>
     {id === "generate-pdf" ? <GeneratePdf workspace={workspace} /> : id === "scan-pdf" ? <ScanPdf workspace={workspace} /> : id === "document-tools" ? <DocumentTools workspace={workspace} /> : id === "configure-email" ? <ConfigureEmail workspace={workspace} /> : <>
       <Failure error={detail.error} retry={() => void detail.refetch()} />{detail.isPending && <Load>Loading template…</Load>}
-      {detail.data && <TemplateSetup key={detail.data.id} template={detail.data} workspace={workspace} />}
+      {detail.data && (detail.data.id === "clean-csv" ? <CleanCsvSetup key={detail.data.id} template={detail.data} workspace={workspace} /> : <TemplateSetup key={detail.data.id} template={detail.data} workspace={workspace} />)}
     </>}
   </div>;
   const choices = [...new Set(catalog.data?.map((item) => item.category) ?? [])];
@@ -86,6 +86,156 @@ function useStart(workspace: Workspace) {
     void client.invalidateQueries({ queryKey: ["workflow-list", workspace.id] });
     router.push(`/executions/${id}`);
   } });
+}
+
+type CleanCsvSettings = {
+  key: string;
+  trimText: boolean;
+  deduplicate: boolean;
+  keep: "first" | "last";
+  requireKey: boolean;
+  filter: boolean;
+  statusColumn: string;
+  statusValue: string;
+  outputColumns: string[];
+};
+
+function defaultCleanSettings(profile: FileProfile): CleanCsvSettings {
+  const names = profile.columns.map((column) => column.name);
+  const find = (wanted: string) => names.find((name) => name.toLowerCase() === wanted);
+  const key = find("email") ?? names[0] ?? "";
+  const name = find("name") ?? names.find((column) => column !== key) ?? "";
+  const status = find("status") ?? "";
+  const active = profile.columns.find((column) => column.name === status)?.suggestions?.find((value) => typeof value === "string" && value.toLowerCase() === "active");
+  return {
+    key,
+    trimText: true,
+    deduplicate: true,
+    keep: "first",
+    requireKey: true,
+    filter: !!status,
+    statusColumn: status,
+    statusValue: typeof active === "string" ? active : "active",
+    outputColumns: [key, name].filter((column, index, columns) => !!column && columns.indexOf(column) === index),
+  };
+}
+
+function cleanCsvWorkflow(template: TemplateDetail, settings: CleanCsvSettings): TemplateDetail["workflow"] {
+  const operations: Json[] = [];
+  if (settings.filter) operations.push({ operation: "filter", condition: { mode: "all", conditions: [{ column: settings.statusColumn, comparison: "eq", type: "text", value: settings.statusValue }] } });
+  if (settings.requireKey) operations.push({ operation: "require", columns: [settings.key] });
+  if (settings.deduplicate) operations.push({ operation: "deduplicate", columns: [settings.key], keep: settings.keep });
+  operations.push({ operation: "select", columns: settings.outputColumns });
+  return {
+    name: template.workflow.name,
+    schedule_seconds: null,
+    cron: null,
+    timezone: null,
+    timeout_seconds: 180,
+    definition: {
+      nodes: [
+        { id: "start", type: "trigger", label: "Input CSV", position: { x: 40, y: 100 }, config: {} },
+        { id: "clean", type: "integration", label: "Clean customer CSV", position: { x: 330, y: 100 }, config: {
+          connector: "studio.export",
+          params: {
+            source: { file_id: "{{input.file_id}}", format: "csv", header: true },
+            operations,
+            trim_text: settings.trimText,
+            output: "csv",
+            filename: "clean-customers.csv",
+          },
+        } },
+      ],
+      edges: [{ source: "start", target: "clean", branch: null }],
+    },
+  };
+}
+
+function CleanCsvSetup({ workspace, template }: { workspace: Workspace; template: TemplateDetail }) {
+  const api = productApi(workspace.id);
+  const client = useQueryClient();
+  const allowed = workspace.role !== "viewer";
+  const [fileId, setFileId] = useState("");
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const [readyError, setReadyError] = useState("");
+  const [preferences, setPreferences] = useState<{ fileId: string; value: CleanCsvSettings }>();
+  const files = useQuery({ queryKey: ["files", workspace.id], queryFn: api.files });
+  const candidates = (files.data ?? []).filter((file) => fileType(file.filename) === "csv");
+  const selected = candidates.find((file) => file.id === fileId);
+  const profile = useQuery({ queryKey: ["clean-csv-profile", workspace.id, fileId], queryFn: () => api.profile(fileId), enabled: !!selected, retry: false });
+  const defaults = profile.data ? defaultCleanSettings(profile.data) : undefined;
+  const settings = preferences?.fileId === fileId ? preferences.value : defaults;
+  const start = useStart(workspace);
+  function update(change: Partial<CleanCsvSettings>) {
+    if (!settings || !fileId) return;
+    setPreferences({ fileId, value: { ...settings, ...change } });
+  }
+  async function addSample() {
+    setSampleLoading(true); setReadyError("");
+    try {
+      const name = template.files[0]?.sample ?? "customers.csv";
+      const content = await catalogApi.sample(template.id, name);
+      const file = await api.upload(new window.File([content], name), () => {});
+      await client.invalidateQueries({ queryKey: ["files", workspace.id] });
+      setFileId(file.id);
+    } catch (error) { setReadyError(error instanceof Error ? error.message : "Could not add the sample file."); }
+    finally { setSampleLoading(false); }
+  }
+  const names = profile.data?.columns.map((column) => column.name) ?? [];
+  const validKey = !!settings?.key && names.includes(settings.key);
+  const validFilter = !settings?.filter || (!!settings.statusColumn && names.includes(settings.statusColumn) && !!settings.statusValue.trim());
+  const validOutput = !!settings?.outputColumns.length && settings.outputColumns.every((column) => names.includes(column));
+  const valid = allowed && !!selected && profile.isSuccess && !!settings && validKey && validFilter && validOutput && (!settings.deduplicate || validKey) && (!settings.requireKey || validKey);
+  const summary = settings ? [
+    settings.trimText ? "Trim surrounding whitespace in text fields." : "Keep text whitespace unchanged.",
+    settings.filter ? `Keep rows where ${JSON.stringify(settings.statusColumn)} equals ${JSON.stringify(settings.statusValue)}.` : "Do not filter rows by status.",
+    settings.requireKey ? `Stop if ${JSON.stringify(settings.key)} is blank after filtering.` : "Keep records with a blank key.",
+    settings.deduplicate ? `Remove duplicate ${JSON.stringify(settings.key)} values, retaining the ${settings.keep} record in input order.` : "Keep duplicate records.",
+    `Export columns in this order: ${settings.outputColumns.map((column) => JSON.stringify(column)).join(", ") || "none selected"}.`,
+  ].join(" ") : "Choose a CSV to inspect its columns and configure the cleanup.";
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!valid || !settings || start.isPending) return;
+    start.mutate({ workflow: cleanCsvWorkflow(template, settings), input: { file_id: fileId } });
+  }
+  return <>
+    <Heading title="Clean a customer CSV" description="Choose the columns and record rules for a repeatable, file-backed cleanup workflow." />
+    <div className="setup-grid">
+      <form onSubmit={submit} className="product-panel setup-form">
+        <h2>Set up this automation</h2>
+        {!allowed && <p className="notice info">Ask a workspace editor or administrator to run this template.</p>}
+        <fieldset><legend>Input file</legend>
+          <label className="field">Choose a workspace CSV<select aria-label="Input file" required value={fileId} onChange={(event) => { setFileId(event.target.value); setReadyError(""); }}><option value="">Select a CSV file</option>{candidates.map((file) => <option key={file.id} value={file.id}>{file.filename}</option>)}</select></label>
+          {allowed && <UploadArea workspace={workspace.id} accept=".csv" onUpload={(file) => setFileId(file.id)} />}
+          <div className="inline-actions"><Download name={template.files[0]?.sample ?? "customers.csv"} load={() => catalogApi.sample(template.id, template.files[0]?.sample ?? "customers.csv")}><DownloadIcon size={15} /> Download sample</Download>{allowed && <button type="button" className="button secondary" disabled={sampleLoading} onClick={() => void addSample()}>{sampleLoading ? "Adding sample…" : "Use sample file"}</button>}</div>
+        </fieldset>
+        {profile.isPending && <Load>Detecting CSV columns and checking records…</Load>}
+        <Failure error={files.error || profile.error || readyError} retry={profile.isError ? () => void profile.refetch() : undefined} />
+        {profile.data && settings && <>
+          <p className="notice info">Detected {profile.data.columns.length} columns and {profile.data.total.toLocaleString()} records. The preview below shows the first {Math.min(10, profile.data.rows.length)} source rows only; it is not the filtered or full execution result.</p>
+          <fieldset><legend>Cleanup rules</legend>
+            <label className="check-field"><input type="checkbox" checked={settings.trimText} onChange={(event) => update({ trimText: event.target.checked })} /> Trim surrounding whitespace in text values before filtering and deduplication</label>
+            <label className="field">Customer matching key<select aria-label="Customer matching key" value={settings.key} onChange={(event) => update({ key: event.target.value })}>{names.map((name) => <option key={name} value={name}>{name}</option>)}</select><small>Choose the field used for required-value checks and duplicate matching.</small></label>
+            <label className="check-field"><input type="checkbox" checked={settings.requireKey} onChange={(event) => update({ requireKey: event.target.checked })} /> Stop the run if the matching key is blank</label>
+            <label className="check-field"><input type="checkbox" checked={settings.deduplicate} onChange={(event) => update({ deduplicate: event.target.checked })} /> Remove duplicate records by the matching key</label>
+            {settings.deduplicate && <label className="field">Keep which matching record?<select aria-label="Keep which matching record" value={settings.keep} onChange={(event) => update({ keep: event.target.value as "first" | "last" })}><option value="first">First record in input order</option><option value="last">Last record in input order</option></select></label>}
+            <label className="check-field"><input type="checkbox" checked={settings.filter} onChange={(event) => update({ filter: event.target.checked })} /> Filter rows using a column and value</label>
+            {settings.filter && <div className="inline-actions"><label className="field">Filter column<select aria-label="Filter column" value={settings.statusColumn} onChange={(event) => update({ statusColumn: event.target.value })}>{names.map((name) => <option key={name} value={name}>{name}</option>)}</select></label><label className="field">Keep rows where value equals<input aria-label="Filter value" required maxLength={120} value={settings.statusValue} onChange={(event) => update({ statusValue: event.target.value })} /></label></div>}
+          </fieldset>
+          <fieldset><legend>Output columns</legend><p className="hint">Select columns and use the order shown below for the exported CSV.</p>
+            <div className="clean-column-picker" role="group" aria-label="Output columns">{names.map((name) => <label className="check-field" key={name}><input type="checkbox" checked={settings.outputColumns.includes(name)} onChange={(event) => update({ outputColumns: event.target.checked ? [...settings.outputColumns, name] : settings.outputColumns.filter((column) => column !== name) })} /> {name}</label>)}</div>
+            <p className="hint">Current order: {settings.outputColumns.map((column) => JSON.stringify(column)).join(", ") || "none selected"}</p>
+          </fieldset>
+          <fieldset><legend>Rule summary</legend><p>{summary}</p></fieldset>
+          <details><summary>Source sample preview</summary><p className="hint">First 10 rows from the uploaded file. Full-file output and counts are shown in execution details after the run.</p><div className="table-scroll"><table className="product-table"><thead><tr>{profile.data.columns.map((column) => <th key={column.name}>{column.name}</th>)}</tr></thead><tbody>{profile.data.rows.map((row, index) => <tr key={index}>{profile.data.columns.map((column, columnIndex) => <td key={column.name}>{row[columnIndex] === null || row[columnIndex] === undefined ? "" : String(row[columnIndex])}</td>)}</tr>)}</tbody></table></div></details>
+          {(!validKey || !validFilter || !validOutput) && <p className="notice failure">Choose a detected matching key, complete the filter column and value, and select at least one output column.</p>}
+        </>}
+        <Failure error={start.error} />
+        {allowed && <div><button className="button primary" disabled={start.isPending || sampleLoading || !valid}><Play size={16} /> {start.isPending ? "Starting automation…" : "Run automation"}</button></div>}
+      </form>
+      <aside className="product-panel setup-guide"><span className="tile-icon tone-purple"><BookOpen size={19} /></span><h2>What to expect</h2><p>The run processes the complete uploaded CSV within the installation’s configured resource limits, exports a new CSV, and leaves the source file unchanged.</p><p>{limitations["clean-csv"]}</p><h3>Workflow steps</h3><ol><li>Inspect all CSV records and columns</li><li>Apply the rules shown in the summary</li><li>Save clean-customers.csv</li></ol></aside>
+    </div>
+  </>;
 }
 
 const editableTargets = new Set(["url", "sender", "recipient", "spreadsheet_id", "cell_range", "table"]);

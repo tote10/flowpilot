@@ -1,93 +1,54 @@
 {
   "name": "Clean active customer CSV",
+  "schedule_seconds": null,
   "definition": {
     "nodes": [
       {
         "id": "start",
         "type": "trigger",
-        "label": "Input",
+        "label": "Input CSV",
         "config": {},
-        "position": {
-          "x": 20,
-          "y": 120
-        }
-      },
-      {
-        "id": "read",
-        "type": "integration",
-        "label": "csv.read",
-        "config": {
-          "connector": "csv.read",
-          "params": {
-            "file_id": "{{input.file_id}}"
-          }
-        },
-        "position": {
-          "x": 260,
-          "y": 120
-        }
+        "position": { "x": 20, "y": 120 }
       },
       {
         "id": "clean",
         "type": "integration",
-        "label": "table.clean",
+        "label": "Clean customer CSV",
         "config": {
-          "connector": "table.clean",
+          "connector": "studio.export",
           "params": {
-            "rows": "{{read.rows}}",
-            "columns": [
-              "email",
-              "name"
-            ],
-            "required": [
-              "email"
-            ],
-            "deduplicate_by": [
-              "email"
-            ],
-            "filters": [
+            "source": {
+              "file_id": "{{input.file_id}}",
+              "format": "csv",
+              "header": true
+            },
+            "trim_text": true,
+            "operations": [
               {
-                "column": "status",
-                "value": "active"
-              }
-            ]
-          }
-        },
-        "position": {
-          "x": 500,
-          "y": 120
-        }
-      },
-      {
-        "id": "write",
-        "type": "integration",
-        "label": "csv.write",
-        "config": {
-          "connector": "csv.write",
-          "params": {
-            "rows": "{{clean.rows}}",
+                "operation": "filter",
+                "condition": {
+                  "mode": "all",
+                  "conditions": [
+                    {
+                      "column": "status",
+                      "comparison": "eq",
+                      "type": "text",
+                      "value": "active"
+                    }
+                  ]
+                }
+              },
+              { "operation": "require", "columns": ["email"] },
+              { "operation": "deduplicate", "columns": ["email"], "keep": "first" },
+              { "operation": "select", "columns": ["email", "name"] }
+            ],
+            "output": "csv",
             "filename": "clean-customers.csv"
           }
         },
-        "position": {
-          "x": 740,
-          "y": 120
-        }
+        "position": { "x": 320, "y": 120 }
       }
     ],
-    "edges": [
-      {
-        "source": "start",
-        "target": "read"
-      },
-      {
-        "source": "read",
-        "target": "clean"
-      },
-      {
-        "source": "clean",
-        "target": "write"
-      }
-    ]
+    "edges": [{ "source": "start", "target": "clean", "branch": null }]
   }
 }

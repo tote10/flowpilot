@@ -116,6 +116,128 @@ def test_csv_extra_field_reports_record_number_and_does_not_export():
     assert not output
 
 
+def test_studio_retains_configured_last_duplicate_after_filter_and_trim():
+    identifier = uuid4()
+    output = {}
+    content = (
+        b"client_ref,display name,lifecycle\n"
+        b"A-1,First active, active \n"
+        b"B-2,Bob,active\n"
+        b"A-1, Last active ,active\n"
+        b"C-3,Inactive,inactive\n"
+    )
+    result = run_studio(
+        StudioRun(
+            source=StudioSource(file_id=identifier, format="csv"),
+            trim_text=True,
+            operations=[
+                {
+                    "operation": "filter",
+                    "condition": {
+                        "conditions": [
+                            {
+                                "column": "lifecycle",
+                                "comparison": "eq",
+                                "type": "text",
+                                "value": "active",
+                            }
+                        ]
+                    },
+                },
+                {"operation": "require", "columns": ["client_ref"]},
+                {
+                    "operation": "deduplicate",
+                    "columns": ["client_ref"],
+                    "keep": "last",
+                },
+                {"operation": "select", "columns": ["client_ref", "display name"]},
+            ],
+            output="csv",
+            filename="configured.csv",
+        ),
+        fixture_context({identifier: content}, output),
+    )
+
+    assert (result.input_count, result.output_count) == (4, 2)
+    assert output["configured.csv"] == (
+        b"client_ref,display name\r\nB-2,Bob\r\nA-1,Last active\r\n"
+    )
+
+
+def test_studio_processes_ten_thousand_rows_and_more_than_fifty_columns_deterministically():
+    identifier = uuid4()
+    headers = [f"field_{index}" for index in range(51)]
+    source_buffer = io.StringIO(newline="")
+    writer = csv.writer(source_buffer)
+    writer.writerow(headers)
+    for index in range(10_000):
+        writer.writerow([str(index), *(f"v{column}" for column in range(1, 51))])
+    files = {identifier: source_buffer.getvalue().encode("utf-8")}
+    output = {}
+    context = fixture_context(files, output, studio_max_columns=64)
+    source = StudioSource(file_id=identifier, format="csv")
+
+    metadata = profile(source, context)
+    first = run_studio(
+        StudioRun(source=source, output="csv", filename="large-first.csv"), context
+    )
+    second = run_studio(
+        StudioRun(source=source, output="csv", filename="large-second.csv"), context
+    )
+
+    rows = list(csv.reader(io.StringIO(output["large-first.csv"].decode())))
+    assert len(metadata["columns"]) == 51
+    assert metadata["max_columns"] == 64
+    assert metadata["total"] == first.input_count == first.output_count == 10_000
+    assert second.input_count == second.output_count == 10_000
+    assert rows[0] == headers
+    assert rows[1][0] == "0" and rows[-1][0] == "9999"
+    assert output["large-first.csv"] == output["large-second.csv"]
+
+
+def test_studio_resource_limits_are_configurable_and_actionable():
+    narrow_id, record_id, export_id = uuid4(), uuid4(), uuid4()
+    narrow_headers = ",".join(f"column_{index}" for index in range(52))
+    with pytest.raises(NodeError, match="Use between 1 and 51 columns"):
+        profile(
+            StudioSource(file_id=narrow_id, format="csv"),
+            fixture_context(
+                {narrow_id: (narrow_headers + "\n").encode()},
+                {},
+                studio_max_columns=51,
+            ),
+        )
+
+    record = "x" * (70 * 1024)
+    with pytest.raises(NodeError, match="configured 64 KiB limit"):
+        run_studio(
+            StudioRun(
+                source=StudioSource(file_id=record_id, format="csv"),
+                output="csv",
+                filename="record.csv",
+            ),
+            fixture_context(
+                {record_id: f"value\n{record}\n".encode()},
+                {},
+                studio_record_bytes=64 * 1024,
+            ),
+        )
+
+    with pytest.raises(NodeError, match="configured 1 KiB limit"):
+        run_studio(
+            StudioRun(
+                source=StudioSource(file_id=export_id, format="csv"),
+                output="csv",
+                filename="export.csv",
+            ),
+            fixture_context(
+                {export_id: b"value\n" + b"x" * 1500 + b"\n"},
+                {},
+                studio_export_bytes=1024,
+            ),
+        )
+
+
 @pytest.mark.parametrize(
     ("content", "encoding", "expected_encoding", "expected_value"),
     [
@@ -522,7 +644,7 @@ def test_xlsx_worksheets_and_json_schema_union_round_trip():
             b"status,region\na,b,extra\n",
             r"Record 1 contains 3 values; expected at most 2 columns",
         ),
-        (b'status,region\n"unfinished,a\n', "could not be read"),
+        (b'status,region\n"unfinished,a\n', r"CSV record 2 is malformed"),
     ],
 )
 def test_malformed_file_never_publishes_an_artifact(content, reason):
