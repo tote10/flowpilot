@@ -344,7 +344,7 @@ def json_read(data: ReadRows, context: ConnectorContext) -> Table:
             raise NodeError("JSON inputs must be at most 240 KiB")
         records = json.loads(raw.decode("utf-8-sig"))
         if not isinstance(records, list):
-            raise ValueError
+            raise TypeError
         if len(records) > MAX_READ_ROWS:
             raise NodeError(f"JSON row limit exceeded ({MAX_READ_ROWS:,} rows).")
         columns: dict[str, None] = {}
