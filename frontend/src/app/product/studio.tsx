@@ -176,7 +176,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     if (stage.values.operation === "filter" && invalidCondition(stage.values.condition as Group)) return "Enter a comparison value that matches the selected type.";
     if (stage.values.operation === "split" && !String(stage.values.separator ?? "").length) return "Enter a split separator.";
     const updated = schemas[index + 1].map((column) => column.name);
-    if (updated.some((column) => !column.trim() || column.length > 120) || new Set(updated).size !== updated.length || updated.length > 50) return "Use unique column names and keep at most 50 columns.";
+    if (updated.some((column) => !column.trim() || column.length > 120) || new Set(updated).size !== updated.length || updated.length > 256) return "Use unique column names and keep at most 256 columns.";
     if (stage.values.operation === "group" && (stage.values.measures as { operation: string; column?: string }[]).some(({ operation, column }) => operation !== "count" && !column)) return "Choose a column for each numeric summary.";
     return "";
   });
@@ -187,7 +187,7 @@ export function Studio({ workspace }: { workspace: Workspace }) {
     operations: stages.filter((stage) => stage.enabled).map((stage) => stage.values),
   };
   const planKey = JSON.stringify(plan);
-  const joinedColumnsValid = initial.length <= 50 && new Set(initial.map(({ name: column }) => column)).size === initial.length;
+  const joinedColumnsValid = initial.length <= 256 && new Set(initial.map(({ name: column }) => column)).size === initial.length;
   const ready = inspected.isSuccess && canJoin && joinedColumnsValid && validRange && !issues.some(Boolean);
   const preview = useQuery({ queryKey: ["studio-preview", workspace.id, planKey], enabled: ready && previewKey === planKey, retry: false,
     queryFn: () => request<Preview>("/files/studio/preview", "POST", plan, headers) });

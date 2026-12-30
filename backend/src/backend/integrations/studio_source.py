@@ -24,6 +24,7 @@ from backend.schemas.workflows import StrictModel
 
 Format = Literal["csv", "xlsx", "json"]
 SAMPLE_SIZE = 500
+MAX_STUDIO_COLUMNS = 256
 MAX_RECORD_BYTES = 1024 * 1024
 
 
@@ -145,8 +146,8 @@ def csv_encoding(stream: BinaryIO, context: ConnectorContext) -> str:
 
 
 def header_names(raw: list[Cell]) -> list[str]:
-    if not raw or len(raw) > MAX_COLUMNS:
-        raise NodeError(f"Use between 1 and {MAX_COLUMNS} columns")
+    if not raw or len(raw) > MAX_STUDIO_COLUMNS:
+        raise NodeError(f"Use between 1 and {MAX_STUDIO_COLUMNS} columns")
     if any(
         not isinstance(name, str)
         or not name.strip()

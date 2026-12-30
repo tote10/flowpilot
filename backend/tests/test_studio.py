@@ -55,6 +55,18 @@ def test_explicit_csv_delimiter_overrides_detection(delimiter):
     assert metadata["rows"] == [["left", "right"]]
 
 
+def test_csv_profile_accepts_more_than_fifty_columns_within_studio_limit():
+    identifier = uuid4()
+    columns = [f"field_{index}" for index in range(1, 52)]
+    content = (",".join(columns) + "\n" + ",".join(f"value_{index}" for index in range(1, 52)) + "\n").encode()
+    source = StudioSource(file_id=identifier, format="csv")
+
+    metadata = profile(source, fixture_context({identifier: content}, {}))
+
+    assert [column["name"] for column in metadata["columns"]] == columns
+    assert metadata["rows"][0] == [f"value_{index}" for index in range(1, 52)]
+
+
 def test_explicit_delimiter_resolves_an_ambiguous_sample_and_single_column_is_supported():
     ambiguous_id, single_id = uuid4(), uuid4()
     files = {
