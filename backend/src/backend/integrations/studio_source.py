@@ -19,7 +19,7 @@ from pydantic import Field
 from backend.engine.executor import NodeError
 from backend.integrations.data_pipeline import blank, inferred
 from backend.integrations.sdk import ConnectorContext
-from backend.integrations.tabular import MAX_COLUMNS, Cell, excel_value, open_workbook
+from backend.integrations.tabular import Cell, excel_value, open_workbook
 from backend.schemas.workflows import StrictModel
 
 Format = Literal["csv", "xlsx", "json"]
