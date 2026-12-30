@@ -38,7 +38,9 @@ def test_file_connector_rejects_invalid_file_and_oversized_rows():
 
 def test_json_read_supports_more_than_legacy_row_limit():
     file_id = UUID("00000000-0000-0000-0000-000000000125")
-    payload = ("[" + ",".join('{"id":' + str(number) + "}" for number in range(1_001)) + "]").encode()
+    payload = (
+        "[" + ",".join('{"id":' + str(number) + "}" for number in range(1_001)) + "]"
+    ).encode()
     context = ConnectorContext(
         monotonic() + 10,
         read_file=lambda requested: payload if requested == file_id else None,
