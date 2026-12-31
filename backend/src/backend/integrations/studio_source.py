@@ -235,9 +235,9 @@ def dataset(
                     if number % 512 == 0:
                         checkpoint(context)
                     names.update(dict.fromkeys(record))
-                    if len(names) > MAX_COLUMNS:
+                    if len(names) > MAX_STUDIO_COLUMNS:
                         raise NodeError(
-                            f"JSON contains more than {MAX_COLUMNS} columns"
+                            f"JSON contains more than {MAX_STUDIO_COLUMNS} columns"
                         )
                 header = header_names(list(names))
                 stream.seek(0)
