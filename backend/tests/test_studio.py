@@ -58,7 +58,12 @@ def test_explicit_csv_delimiter_overrides_detection(delimiter):
 def test_csv_profile_accepts_more_than_fifty_columns_within_studio_limit():
     identifier = uuid4()
     columns = [f"field_{index}" for index in range(1, 52)]
-    content = (",".join(columns) + "\n" + ",".join(f"value_{index}" for index in range(1, 52)) + "\n").encode()
+    content = (
+        ",".join(columns)
+        + "\n"
+        + ",".join(f"value_{index}" for index in range(1, 52))
+        + "\n"
+    ).encode()
     source = StudioSource(file_id=identifier, format="csv")
 
     metadata = profile(source, fixture_context({identifier: content}, {}))
@@ -70,7 +75,9 @@ def test_csv_profile_accepts_more_than_fifty_columns_within_studio_limit():
 def test_csv_profile_rejects_more_than_studio_column_limit():
     identifier = uuid4()
     columns = [f"field_{index}" for index in range(1, 258)]
-    content = (",".join(columns) + "\n" + ",".join("value" for _ in columns) + "\n").encode()
+    content = (
+        ",".join(columns) + "\n" + ",".join("value" for _ in columns) + "\n"
+    ).encode()
     source = StudioSource(file_id=identifier, format="csv")
 
     with pytest.raises(NodeError, match="Use between 1 and 256 columns"):
